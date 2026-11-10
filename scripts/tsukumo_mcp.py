@@ -11,7 +11,11 @@ your projects: they're the companion's body, for the agent to use.
 * ``add_todo`` / ``add_note`` - her to-do list and notes;
 * ``agenda`` - today's (and the next days') events, reminders and to-dos;
 * ``presence`` - are you at the PC, focused, in a meeting?;
-* ``search_notes`` - "where did I put...": notes, list, reminders, calendar.
+* ``search_notes`` - "where did I put...": notes, list, reminders, calendar;
+* ``take_control``, ``look_at_screen``, ``click``, ``type_text``, ``press_keys``,
+  ``scroll``, ``drag``, ``release_control`` - the user's mouse and keyboard,
+  only after they allow it in her island (backend/control.py). Risky steps
+  wait for their OK; Esc or their mouse takes it back at any moment.
 
 If Tsukumo is off every tool answers so, and the agent carries on.
 Standard library only: it runs with any Python.
@@ -111,7 +115,109 @@ class Off(Exception):
     """Tsukumo isn't running."""
 
 
-def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+_WHERE = {
+    "target": {"type": "string", "description": "What to act on, as seen on screen: its visible text in double quotes, its icon or position. Tsukumo finds it."},
+    "x": {"type": "number", "description": "Or: x in the last look_at_screen image (pixels)."},
+    "y": {"type": "number", "description": "Or: y in the last look_at_screen image (pixels)."},
+}
+_CONFIRM = {"type": "boolean", "description": "True if the step can't be undone (send, delete, buy, publish): the user approves it first. Obvious cases ask anyway."}
+
+TOOLS += [
+    {
+        "name": "take_control",
+        "description": (
+            "Ask the user for their mouse and keyboard (Tsukumo's island shows Allow / Deny on their PC; it can take a "
+            "minute). Only when the task really needs their screen, not for things you can do with your own tools. While "
+            "you have it a frame shows round the screen, and Esc or their mouse takes it back at once: then the other "
+            "tools say so and you stop."
+        ),
+        "inputSchema": {"type": "object", "properties": {"reason": {"type": "string", "description": "What you'll do, in a short sentence the user reads."}}, "required": ["reason"]},
+    },
+    {
+        "name": "look_at_screen",
+        "description": "A screenshot of the user's screen (after take_control). x and y in the other tools are pixels of this image.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "click",
+        "description": "Click on the user's screen: a description of what to click, or x and y from the last look_at_screen.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {**_WHERE, "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"}, "confirm": _CONFIRM},
+        },
+    },
+    {
+        "name": "type_text",
+        "description": "Type text into whatever has the focus (click the field first). Never invent passwords: ask the user.",
+        "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "confirm": _CONFIRM}, "required": ["text"]},
+    },
+    {
+        "name": "press_keys",
+        "description": "Press one key with its modifiers: enter, tab, esc, ctrl+s, alt+tab, ctrl+shift+t, f5...",
+        "inputSchema": {"type": "object", "properties": {"keys": {"type": "string"}, "confirm": _CONFIRM}, "required": ["keys"]},
+    },
+    {
+        "name": "scroll",
+        "description": "Scroll the mouse wheel, over a spot if given.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "amount": {"type": "number", "description": "Notches (default 3)."}, **_WHERE},
+            "required": ["direction"],
+        },
+    },
+    {
+        "name": "drag",
+        "description": "Drag from one spot to another: descriptions (target, to) or coordinates (x, y, x2, y2) of the last look.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {**_WHERE, "to": {"type": "string"}, "x2": {"type": "number"}, "y2": {"type": "number"}, "confirm": _CONFIRM},
+        },
+    },
+    {
+        "name": "release_control",
+        "description": "Give the mouse and keyboard back to the user when you're done.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+]
+CONTROL_TOOLS = {"take_control", "look_at_screen", "click", "type_text", "press_keys", "scroll", "drag", "release_control"}
+
+
+def control_tool(name: str, args: dict[str, Any], source: str) -> Any:
+    """The wheel: everything goes through Tsukumo's gate (backend/control.py)."""
+    if name == "take_control":
+        # The user answers in the island: wait for them.
+        result = call("POST", "/api/agent/control/request", {"source": source, "reason": str(args.get("reason") or "")}, timeout=120)
+        return "You have control. Start with look_at_screen." if result.get("granted") else "The user didn't allow it. Carry on without their screen."
+    if name == "look_at_screen":
+        result = call("GET", "/api/agent/control/look?" + urllib.parse.urlencode({"source": source}), timeout=30)
+        window = result.get("window") or {}
+        caption = f"Screen, {result.get('width')}x{result.get('height')} pixels."
+        if window.get("title"):
+            caption += f" Window in front: {window.get('title')} ({window.get('exe')})."
+        return [{"type": "image", "data": result.get("image", ""), "mimeType": result.get("mime", "image/png")}, {"type": "text", "text": caption}]
+    if name == "release_control":
+        call("POST", "/api/agent/control/release", {"source": source})
+        return "Released."
+    body: dict[str, Any] = {"source": source, "confirm": bool(args.get("confirm"))}
+    for key in ("target", "to", "x", "y", "x2", "y2", "amount"):
+        if args.get(key) not in (None, ""):
+            body[key] = args[key]
+    if name == "click":
+        body["action"] = "right" if args.get("button") == "right" else "double" if args.get("double") else "click"
+    elif name == "type_text":
+        body.update(action="type", text=str(args.get("text") or ""))
+    elif name == "press_keys":
+        body.update(action="key", keys=str(args.get("keys") or ""))
+    elif name == "scroll":
+        body.update(action="scroll", text=str(args.get("direction") or "down"))
+    elif name == "drag":
+        body["action"] = "drag"
+    # A risky step waits for the user's OK in the island.
+    result = call("POST", "/api/agent/control/act", body, timeout=120)
+    return f"Done: {result.get('done', '')}."
+
+
+def call(method: str, path: str, body: dict[str, Any] | None = None, timeout: float = 15) -> Any:
     url = backend_url()
     if url is None:
         raise Off()
@@ -122,7 +228,7 @@ def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         method=method,
     )
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         try:
@@ -134,8 +240,10 @@ def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         raise Off() from exc
 
 
-def run_tool(name: str, args: dict[str, Any]) -> str:
+def run_tool(name: str, args: dict[str, Any]) -> Any:
     source = os.environ.get("TSUKUMO_AGENT") or "agent"
+    if name in CONTROL_TOOLS:
+        return control_tool(name, args, source)
     if name == "say":
         result = call("POST", "/api/agent/say", {"text": str(args.get("text") or ""), "source": source})
         return "Said." if result.get("spoken") else "The user isn't available now: she'll tell them when they're back."
@@ -186,7 +294,11 @@ def handle(message: dict[str, Any]) -> dict[str, Any] | None:
                 "protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "tsukumo", "version": VERSION},
-                "instructions": "Tsukumo is the user's desktop companion. These tools are her body: speak through her, show a card, add reminders, to-dos and notes, read the agenda.",
+                "instructions": (
+                    "Tsukumo is the user's desktop companion. These tools are her body: speak through her, show a card, add "
+                    "reminders, to-dos and notes, read the agenda; and, only if the user allows it in her island, use their "
+                    "mouse and keyboard (take_control, look_at_screen, click, type_text, press_keys, scroll, drag, release_control)."
+                ),
             },
         }
     if method == "ping":
@@ -196,8 +308,9 @@ def handle(message: dict[str, Any]) -> dict[str, Any] | None:
     if method == "tools/call":
         params = message.get("params") or {}
         try:
-            text = run_tool(str(params.get("name") or ""), params.get("arguments") or {})
-            return {"jsonrpc": "2.0", "id": ident, "result": {"content": [{"type": "text", "text": text}], "isError": False}}
+            result = run_tool(str(params.get("name") or ""), params.get("arguments") or {})
+            content = result if isinstance(result, list) else [{"type": "text", "text": result}]
+            return {"jsonrpc": "2.0", "id": ident, "result": {"content": content, "isError": False}}
         except Off:
             text = "Tsukumo isn't running on this PC right now."
         except Exception as exc:  # the agent gets the reason, the server stays up

@@ -28,6 +28,27 @@ function load() {
 
     const RECT = koffi.struct('DC_RECT', { left: 'long', top: 'long', right: 'long', bottom: 'long' });
     const EnumProc = koffi.proto('bool __stdcall DcEnumWindowsProc(intptr_t hwnd, intptr_t lParam)');
+    // The hand (hand.js): SendInput's INPUT is 40 bytes on x64 (type, padding, the union).
+    koffi.struct('DC_POINT', { x: 'long', y: 'long' });
+    const MOUSEINPUT = koffi.struct('DC_MOUSEINPUT', {
+      dx: 'long',
+      dy: 'long',
+      mouseData: 'uint32',
+      dwFlags: 'uint32',
+      time: 'uint32',
+      dwExtraInfo: 'uintptr_t',
+    });
+    const KEYBDINPUT = koffi.struct('DC_KEYBDINPUT', {
+      wVk: 'uint16',
+      wScan: 'uint16',
+      dwFlags: 'uint32',
+      time: 'uint32',
+      dwExtraInfo: 'uintptr_t',
+    });
+    const INPUT = koffi.struct('DC_INPUT', {
+      type: 'uint32',
+      u: koffi.union('DC_INPUT_UNION', { mi: MOUSEINPUT, ki: KEYBDINPUT }),
+    });
 
     api = {
       koffi,
@@ -56,6 +77,11 @@ function load() {
       DwmRect: dwmapi.func(
         'long __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32 attribute, _Out_ DC_RECT *value, uint32 size)',
       ),
+      INPUT_SIZE: koffi.sizeof(INPUT),
+      SendInput: user32.func('uint32 __stdcall SendInput(uint32 count, DC_INPUT *inputs, int size)'),
+      SetCursorPos: user32.func('bool __stdcall SetCursorPos(int x, int y)'),
+      GetCursorPos: user32.func('bool __stdcall GetCursorPos(_Out_ DC_POINT *point)'),
+      VkKeyScanW: user32.func('int16 __stdcall VkKeyScanW(uint16 ch)'),
       DwmInt: dwmapi.func(
         'long __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32 attribute, _Out_ int32 *value, uint32 size)',
       ),
@@ -285,6 +311,45 @@ function otherKeyDown(except) {
   return false;
 }
 
+// ---------------------------------------------------------------------------
+// The hand (hand.js): physical pixels, only while you've handed her the wheel
+// ---------------------------------------------------------------------------
+const INPUT_MOUSE = 0;
+const INPUT_KEYBOARD = 1;
+
+/** Where the cursor is, in physical pixels (null off Windows). */
+function cursorPosition() {
+  if (!load()) return null;
+  const point = {};
+  return api.GetCursorPos(point) ? { x: point.x, y: point.y } : null;
+}
+
+function setCursor(x, y) {
+  if (!load()) return false;
+  return api.SetCursorPos(Math.round(x), Math.round(y));
+}
+
+/** One mouse event (buttons, wheel) where the cursor is. */
+function mouseEvent(flags, data = 0) {
+  if (!load()) return false;
+  const input = { type: INPUT_MOUSE, u: { mi: { dx: 0, dy: 0, mouseData: data >>> 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+  return api.SendInput(1, input, api.INPUT_SIZE) === 1;
+}
+
+/** One key down or up: a virtual key, or a UTF-16 unit with KEYEVENTF_UNICODE. */
+function keyEvent(vk, scan, flags) {
+  if (!load()) return false;
+  const input = { type: INPUT_KEYBOARD, u: { ki: { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+  return api.SendInput(1, input, api.INPUT_SIZE) === 1;
+}
+
+/** The virtual key of a character on this keyboard layout (-1 if it has none). */
+function vkOfChar(char) {
+  if (!load()) return -1;
+  const result = api.VkKeyScanW(char.charCodeAt(0));
+  return result === -1 ? -1 : result & 0xff;
+}
+
 /** Native handle of a BrowserWindow, as a number comparable with listWindows'. */
 function handleOf(browserWindow) {
   const buffer = browserWindow.getNativeWindowHandle();
@@ -302,4 +367,9 @@ module.exports = {
   foregroundWindow,
   keyDown,
   otherKeyDown,
+  cursorPosition,
+  setCursor,
+  mouseEvent,
+  keyEvent,
+  vkOfChar,
 };

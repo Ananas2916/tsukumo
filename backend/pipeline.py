@@ -27,6 +27,7 @@ from .music import MusicService, is_music_tag
 from .llm import LLMClient, Message, MockLLM, create_llm_client, describe_error
 from .llm.base import Activity
 from .phonemes import phones_for
+from .control import parse_tags as control_tags
 from .reminders import ReminderStore, TagFilter, action_directive, command_reply, confirmations, from_tag, local_time, parse_requests
 from .providers import LLM_REGISTRY
 from .stt import SAMPLE_RATE as STT_SAMPLE_RATE
@@ -321,6 +322,9 @@ class Companion:
         self.screen_capture: Callable[..., Awaitable[bool]] | None = None
         #: Showing where on the screen (guide.py): "where's the AND?" gets an arrow to it.
         self.guide: Any = None
+        #: Taking the wheel (control.py): mouse and keyboard, only while you hand them over.
+        self.control: Any = None
+        self._turn_remote = False
         #: Spotify and the music taste (the server connects them): "what genre is this?", "play similar ones".
         self.music: MusicService | None = None
         #: The spontaneous remarks (proactive.py, the server connects them): the brain is told
@@ -408,6 +412,7 @@ class Companion:
         glance: dict[str, Any] | None = None,
         again: bool = False,
         blind: bool = False,
+        remote: bool = False,
     ) -> str:
         """The full cycle: brain in streaming + sentence-by-sentence synthesis.
 
@@ -426,7 +431,8 @@ class Companion:
         ``glance``: the screenshot is for showing where (guide.py): where it sits
         on the screen. ``again``: the same message, back with the screenshot the
         brain asked for ([[look]]): it's already in the chat. ``blind``: the shell
-        couldn't look, answer without the screen.
+        couldn't look, answer without the screen. ``remote``: from the phone, which
+        can never hand her the wheel nor drive it.
         """
         llm = brain or self.llm
         attachments = prepare(files)
@@ -438,7 +444,18 @@ class Companion:
         # "Look at the screen": the shell takes the screenshot, then sends the same
         # message back here with the image attached. "Where's the AND?" too, with
         # where the screenshot sits, so the answer can point at the spot.
-        if not hidden and not attachments and not blind and self.screen_capture is not None:
+        # "Take control and open Spotify": the wheel is handed over, the task goes on below.
+        control = self.control
+        if control is not None and not hidden and brain is None and not again and not attachments:
+            await control.claim(prompt, remote)
+        driving = control is not None and not hidden and brain is None and control.drives(remote)
+        if driving and control.stops(prompt):
+            driving = False  # "stop": answered below without the brain
+        elif driving and not attachments and not blind and self.screen_capture is not None:
+            # While she has the wheel every message of yours is a step of the task: she looks first.
+            if await self.screen_capture(prompt, guide=True):
+                return ""
+        if not hidden and not attachments and not blind and self.screen_capture is not None and not driving:
             guided = self.guide is not None and not silent and brain is None and self.guide.available
             if guided and (wants_screen(prompt) or self.guide.wants(prompt)):
                 if await self.screen_capture(prompt, guide=True):
@@ -447,7 +464,10 @@ class Companion:
                 if await self.screen_capture(prompt):
                     return ""
         seen = self.guide.seen(glance) if self.guide is not None and glance is not None and screen else None
+        if driving:
+            control.note_seen(seen)
         look_again = False
+        plan = None
 
         async with self._turn_lock:
             self._cancel.clear()
@@ -465,6 +485,13 @@ class Companion:
             if not hidden and not again:
                 files_info = [{"name": item.name, "kind": item.kind} for item in attachments]
                 await emit({"type": "user", "text": prompt, "turn": turn, "files": files_info, "screen": screen})
+                self._turn_remote = remote
+                # "Take control" alone, "stop" while she has it: no brain needed.
+                local = await control.command(prompt, remote) if control is not None and brain is None else None
+                if local is not None:
+                    return await self._finish_local(prompt, local, emit, turn, started)
+                if driving:
+                    control.begin_task(prompt)
                 # Timers and reminders that are understood by themselves: immediate reply.
                 local = None if attachments else await self._local_reply(prompt)
                 if local is not None:
@@ -476,7 +503,9 @@ class Companion:
                     notes.append(await self.music.directive(prompt))
                 except Exception as exc:  # the music must never stop a turn
                     logger.warning("Music context unavailable: %s", exc)
-            if self.guide is not None and not hidden and brain is None and not silent and not blind:
+            if driving:
+                notes.extend(control.notes(seen))
+            elif self.guide is not None and not hidden and brain is None and not silent and not blind:
                 notes.extend(self.guide.notes(seen))
             messages = self._build_messages(prompt, attachments, llm, notes)
             buffer = ""
@@ -530,6 +559,9 @@ class Companion:
                 if full_reply.strip():
                     self.last_errors.pop("chatter" if brain else "llm", None)
                 found = tags.tags
+                if driving and control.drives(remote):
+                    # [[click]], [[type]], [[key]]...: run after the turn, outside its lock.
+                    plan, found = control_tags(found)
                 if self.guide is not None and found and brain is None and not hidden:
                     # [[point]] and [[wire]]: the arrow to the spot. [[look]]: it wants the screen.
                     found, look = self.guide.run_tags(found)
@@ -600,6 +632,12 @@ class Companion:
                 )
                 await emit({"type": "state", "value": "idle", "turn": turn})
 
+        if plan is not None and control is not None:
+            # Her hands: the actions, then a fresh look and the next step, until [[finished]].
+            if await control.run(plan) and self.screen_capture is not None and control.drives(remote):
+                if not await self.screen_capture(control.continue_prompt(), guide=True, again=True):
+                    await control.stop("stopped")
+            return reply
         if look_again and self.screen_capture is not None:
             # The brain asked to see: the same message goes back with the screenshot
             # (or without, if nobody can take it: an answer all the same).

@@ -42,6 +42,7 @@ const zlib = require('node:zlib');
 
 const desktop = require('./desktop');
 const guide = require('./guide');
+const { Hand } = require('./hand');
 const i18n = require('./i18n');
 const { PetPhysics } = require('./pet-physics');
 const spotify = require('./spotify');
@@ -1761,10 +1762,24 @@ const guideOverlay = new guide.GuideOverlay({
   },
 });
 
+// Taking the wheel (hand.js, backend/control.py): only while you hand it over.
+const hand = new Hand({ onEvent: (event) => sendToPet('control:event', event) });
+
 /** Her windows: never "the window in front", never in the guide's screenshots. */
 function guideOwnWindows() {
-  return [petWindow, panelWindow, dashboardWindow, ...guideOverlay.allWindows()].filter(alive);
+  return [petWindow, panelWindow, dashboardWindow, ...guideOverlay.allWindows(), ...hand.windows()].filter(alive);
 }
+
+/** Only her own window (the one connected to the backend as the hand) moves the mouse. */
+const fromPet = (event) => alive(petWindow) && event.sender === petWindow.webContents;
+
+handleIpc('pet:hand', (event, op) => {
+  if (!fromPet(event)) throw new Error('only her window can use the hand');
+  return hand.run(op);
+});
+onIpc('control:state', (event, message) => {
+  if (fromPet(event) && message && typeof message === 'object') hand.setState(message);
+});
 
 handleIpc('pet:glance', () => {
   const windows = guideOwnWindows();
@@ -1924,7 +1939,8 @@ const hold = { key: 0, since: 0, started: false, shortcut: false, handsFree: fal
 function watchHoldToTalk() {
   if (!desktop.available()) return;
   setInterval(() => {
-    const wanted = settings.holdToTalk && voiceState.available && voiceState.mode === 'push';
+    // Her own Ctrl+C while she has the wheel is no tap of yours: it never opens the microphone.
+    const wanted = settings.holdToTalk && voiceState.available && voiceState.mode === 'push' && !hand.busy();
     const escape = wanted && voiceState.held && desktop.keyDown(ESCAPE);
     if (escape && !hold.escape) sendToPet('voice:push-to-talk', { action: 'cancel' });
     hold.escape = escape;
@@ -2001,6 +2017,7 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(tick, TICK_MS);
     setInterval(keepOnTop, ON_TOP_MS);
     setInterval(() => guideOverlay.keepOnTop(), ON_TOP_MS);
+    setInterval(() => hand.keepOnTop(), ON_TOP_MS);
     setInterval(pollMusic, MUSIC_POLL_MS);
     watchPresence();
 

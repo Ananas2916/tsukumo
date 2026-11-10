@@ -88,6 +88,10 @@ export class Hud {
     this.approvals = [];
     /** Focus time: until when (epoch seconds), or null. */
     this.focusUntil = null;
+    /** Taking the wheel (backend/control.py): `{active, label, task}` while she has it. */
+    this.control = null;
+    /** Only her desktop window has a hand: elsewhere the island shows no button for it. */
+    this.canControl = false;
     /** Right after an update: `{version, lines, stats}` (news.js, /api/stats), until the island closes. */
     this.news = null;
 
@@ -251,6 +255,12 @@ export class Hud {
     this.setApprovals(this.approvals.filter((item) => item.id !== id));
   }
 
+  /** Whether she has the wheel: the island's button and its caption follow. */
+  setControl(state) {
+    this.control = state?.active ? state : null;
+    this.island.render();
+  }
+
   /** Focus time (the secretary): the island shows until when, a click ends it. */
   setFocus(until) {
     this.focusUntil = until && until * 1000 > Date.now() ? until : null;
@@ -267,6 +277,10 @@ export class Hud {
   _captionFor(id) {
     const llm = this.engines?.llm;
     switch (id) {
+      case 'control':
+        return this.control?.active
+          ? t('{name} has your mouse and keyboard: Esc or moving the mouse takes them back', { name: this.control.label })
+          : t('Let her use the mouse and keyboard for a task: Esc or moving the mouse takes them back');
       case 'agent': {
         if (!llm) return t('Brain: checking');
         if (this.busy === 'thinking') return t('{name} is thinking…', { name: llm.label });

@@ -8,7 +8,8 @@ spot, from the accessibility tree when the program describes itself
 block-diagram arrow from her to it. A click on the spot, or "done", moves
 on to the next step.
 
-She only points: she never clicks or types for the user. The screen is
+Here she only points: clicking and typing for the user is control.py, and
+only while they hand her the wheel. The screen is
 looked at only for questions like these (or when the brain asks with
 ``[[look]]``), never by itself, and the steps' rectangles go to this PC's
 windows only.
@@ -490,15 +491,25 @@ class Guide:
             self._tree = None
 
     async def _locate(self, description: str, glance: Glance) -> dict[str, int] | None:
-        """Where the description is, in physical screen pixels: by name in the tree, else by sight."""
-        if self._tree is not None and self._tree[0] == glance.file:
-            try:
-                found = uia.match(description, await self._tree[1])
-            except Exception:  # the tree is a shortcut: without it the eye looks
-                found = None
-            if found is not None:
-                return found.rect()
-        box = await self.eye.find(glance.file, description)
-        if box is None:
-            return None
-        return glance.to_screen(box.left, box.top, box.right, box.bottom)
+        tree = self._tree[1] if self._tree is not None and self._tree[0] == glance.file else None
+        return await find_spot(description, glance, self.eye, tree)
+
+
+async def find_spot(
+    description: str, glance: Glance, eye: Any, tree: Awaitable[list[uia.Element]] | None = None
+) -> dict[str, int] | None:
+    """Where the description is, in physical screen pixels: by name in the tree, else by sight.
+
+    Shared with control.py: the spot she points at and the one she clicks are found the same way.
+    """
+    if tree is not None:
+        try:
+            found = uia.match(description, await tree)
+        except Exception:  # the tree is a shortcut: without it the eye looks
+            found = None
+        if found is not None:
+            return found.rect()
+    box = await eye.find(glance.file, description)
+    if box is None:
+        return None
+    return glance.to_screen(box.left, box.top, box.right, box.bottom)

@@ -93,6 +93,7 @@ from .news import NewsService
 from . import notify as agent_notify
 from . import phone
 from .eye import Eye
+from .control import Control, ControlError, make_action
 from .guide import Glance, Guide
 from .preferences import Preferences
 from .stats import Stats
@@ -177,6 +178,8 @@ _reminders_wake: asyncio.Event | None = None
 
 #: Clients that can take a screenshot (the character's window in Electron).
 SCREEN_CLIENTS: set[WebSocket] = set()
+#: Her window in Electron on this PC, which can also move the mouse and press keys (electron/hand.js).
+HAND_CLIENTS: set[WebSocket] = set()
 #: Clients with a live transcription in progress: one at a time each.
 PARTIAL_CLIENTS: set[WebSocket] = set()
 #: Live words only for the first seconds: beyond them each pass costs too much.
@@ -360,7 +363,7 @@ NOTEBOOK = Notebook(SETTINGS.state_dir / "notebook.json")
 STATS = Stats(SETTINGS.state_dir)
 NOTEBOOK.on_done = lambda: STATS.add("todos")
 VAULT = Vault(SETTINGS.state_dir / "vault.json")
-APPROVALS = Approvals(_broadcast)
+APPROVALS = Approvals(_broadcast, lambda message: hub.broadcast_local(message))
 SECRETARY = Secretary(
     companion=_current,
     context=PC,
@@ -393,6 +396,17 @@ GUIDE = Guide(
     language=lambda: _current().voice_language if _current() else SETTINGS.system_language,
     enabled=lambda: PREFERENCES.guide,
     can_glance=lambda: bool(SCREEN_CLIENTS),
+)
+#: Taking the wheel (control.py): only while you hand it over, through her window's hand.
+CONTROL = Control(
+    broadcast=lambda message: hub.broadcast_local(message),
+    hand=lambda op: _hand(op),
+    glance=lambda: _glance(),
+    eye=EYE,
+    approvals=APPROVALS,
+    say=_guide_say,
+    language=lambda: _current().voice_language if _current() else SETTINGS.system_language,
+    can_hand=lambda: bool(HAND_CLIENTS),
 )
 
 
@@ -494,6 +508,85 @@ app.include_router(
         )
     )
 )
+
+
+# ---------------------------------------------------------------------------
+# The wheel for the agents (control.py, MCP): under /api/agent/, so LOCAL_ONLY
+# ---------------------------------------------------------------------------
+_AGENT_LABELS = {"claude-code": "Claude Code", "claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "gemini-cli": "Gemini CLI", "cursor": "Cursor", "antigravity": "Antigravity"}
+
+
+def _agent_label(source: str) -> str:
+    return _AGENT_LABELS.get(source.lower(), source[:40] or "An agent")
+
+
+class ControlRequest(BaseModel):
+    source: str = Field(default="agent", max_length=60)
+    reason: str = Field(default="", max_length=300)
+
+
+class ControlAct(BaseModel):
+    source: str = Field(default="agent", max_length=60)
+    action: str = Field(max_length=20)
+    target: str = Field(default="", max_length=300)
+    to: str = Field(default="", max_length=300)
+    text: str = Field(default="", max_length=2000)
+    keys: str = Field(default="", max_length=60)
+    amount: float | None = None
+    x: float | None = None
+    y: float | None = None
+    x2: float | None = None
+    y2: float | None = None
+    confirm: bool = False
+
+
+@app.post("/api/agent/control/request")
+async def control_request(request: ControlRequest) -> dict[str, Any]:
+    """An agent asks for the mouse and keyboard: you allow it in the island, or not."""
+    try:
+        granted = await CONTROL.request(request.source, _agent_label(request.source), request.reason.strip())
+    except ControlError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"granted": granted}
+
+
+@app.get("/api/agent/control/look")
+async def control_look(source: str = "agent") -> dict[str, Any]:
+    try:
+        return await CONTROL.look(source[:60])
+    except ControlError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/agent/control/act")
+async def control_act(request: ControlAct) -> dict[str, Any]:
+    point = (request.x, request.y) if request.x is not None and request.y is not None else None
+    point_to = (request.x2, request.y2) if request.x2 is not None and request.y2 is not None else None
+    try:
+        action = make_action(
+            request.action,
+            target=request.target,
+            to=request.to,
+            text=request.text,
+            keys=request.keys,
+            amount=request.amount,
+            point=point,
+            point_to=point_to,
+            confirm=request.confirm,
+        )
+        done = await CONTROL.act(action, request.source[:60])
+    except ControlError as exc:
+        detail = "The user said no." if str(exc) == "refused" else str(exc)
+        raise HTTPException(status_code=409, detail=detail) from exc
+    return {"done": done}
+
+
+@app.post("/api/agent/control/release")
+async def control_release(request: ControlRequest) -> dict[str, Any]:
+    if CONTROL.session is not None and CONTROL.session.by == request.source[:60]:
+        await CONTROL.stop("stopped")
+        return {"released": True}
+    return {"released": False}
 
 
 def companion() -> Companion:
@@ -1152,6 +1245,7 @@ def _attach(instance: Companion) -> None:
     instance.on_memory_changed = _memory_changed
     instance.screen_capture = _request_screen
     instance.guide = GUIDE
+    instance.control = CONTROL
     instance.music = MUSIC
     instance.proactive = PROACTIVE
     instance.secretary = SECRETARY
@@ -1272,6 +1366,30 @@ async def _glance() -> Glance | None:
     finally:
         _GLANCES.pop(ident, None)
     return Glance.from_message(data, time.time())
+
+
+#: Inputs sent to the shell, waiting for it to say they're done: id -> future.
+_HANDS: dict[str, asyncio.Future[dict[str, Any]]] = {}
+HAND_TIMEOUT = 15.0
+
+
+async def _hand(op: dict[str, Any]) -> dict[str, Any]:
+    """One input (click, keys, text...) done by her window's shell; ``{"ok": False, "error": ...}`` if not."""
+    targets = list(HAND_CLIENTS)
+    if not targets:
+        return {"ok": False, "error": "no desktop app connected"}
+    ident = secrets.token_hex(8)
+    future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+    _HANDS[ident] = future
+    try:
+        await targets[0].send_json({"type": "hand", "id": ident, **op})
+        return await asyncio.wait_for(future, HAND_TIMEOUT)
+    except asyncio.TimeoutError:
+        return {"ok": False, "error": "the desktop app didn't answer"}
+    except Exception as exc:
+        return {"ok": False, "error": describe_error(exc)}
+    finally:
+        _HANDS.pop(ident, None)
 
 
 async def _reminders_changed() -> None:
@@ -1962,7 +2080,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 "agents": hub.agents.public(),
                 "secretary": SECRETARY.status(),
                 # The phone gets the "ask" broadcasts too: after a reconnect it catches up here.
-                "approvals": APPROVALS.public(),
+                "approvals": APPROVALS.public(remote=bool(websocket.scope.get("tsukumo.remote"))),
+                # Whether she has the wheel (control.py): the frame and the island, on this PC only.
+                "control": None if websocket.scope.get("tsukumo.remote") else CONTROL.public(),
                 # The other programs' sessions and messages: not for afar.
                 "park": None if websocket.scope.get("tsukumo.remote") else PARK.public(),
                 # The suspended phone missed the replies: it gets them back from here.
@@ -2007,6 +2127,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         glance=message.get("glance") if not remote and isinstance(message.get("glance"), dict) else None,
                         again=bool(message.get("again")) and not remote,
                         blind=bool(message.get("blind")),
+                        remote=remote,
                     )
                 )
             elif kind == "glance":
@@ -2019,17 +2140,34 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 action = str(message.get("action", ""))
                 if not remote and action in ("hit", "relocate", "stop"):
                     _spawn(GUIDE.shell_event(action), report=False)
+            elif kind == "hand":
+                # The shell did (or couldn't do) one of control.py's inputs.
+                future = _HANDS.get(str(message.get("id", "")))
+                if future is not None and not future.done() and not remote and websocket in HAND_CLIENTS:
+                    future.set_result({"ok": bool(message.get("ok")), "error": str(message.get("error") or "")[:200]})
+            elif kind == "control":
+                # From this PC: the island's button hands over or takes back the wheel; the
+                # shell says you took it back (Esc, your mouse).
+                action = str(message.get("action", ""))
+                if not remote and action in ("stop", "taken"):
+                    _spawn(CONTROL.shell_event(action), report=False)
+                elif not remote and action == "release":
+                    _spawn(CONTROL.release(), report=False)
+                elif not remote and action == "start":
+                    _spawn(CONTROL.hand_over(), report=False)
             elif kind == "capabilities":
-                # The character's window in Electron can take screenshots.
+                # The character's window in Electron can take screenshots (and use the mouse).
                 if message.get("screen") and not remote:
                     SCREEN_CLIENTS.add(websocket)
+                if message.get("hand") and not remote:
+                    HAND_CLIENTS.add(websocket)
             elif kind == "say":
                 _spawn(instance.say(message.get("text", ""), hub.broadcast, message.get("voice")))
             elif kind == "voice":
                 # Audio from the microphone: 16-bit PCM at 16 kHz in base64. We
                 # transcribe it and, unless asked otherwise, treat it exactly as if it had
                 # been written in the chat.
-                _spawn(_handle_voice(instance, message))
+                _spawn(_handle_voice(instance, message, remote))
             elif kind == "voice_partial":
                 # The sentence so far, while you're still talking: the words go
                 # back to this client only, and nothing starts.
@@ -2064,11 +2202,16 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     finally:
         SCREEN_CLIENTS.discard(websocket)
         PARTIAL_CLIENTS.discard(websocket)
+        if websocket in HAND_CLIENTS:
+            HAND_CLIENTS.discard(websocket)
+            # No hand left: the wheel can't stay out of your sight.
+            if not HAND_CLIENTS:
+                _spawn(CONTROL.stop("stopped"), report=False)
         await hub.remove(websocket)
         logger.info("Client disconnected (%d left)", hub.count)
 
 
-async def _handle_voice(instance: Companion, message: dict[str, Any]) -> None:
+async def _handle_voice(instance: Companion, message: dict[str, Any], remote: bool = False) -> None:
     """Transcribes the received audio and, if there's text, starts the turn.
 
     The transcription is always sent back to every client before speaking: so
@@ -2117,7 +2260,7 @@ async def _handle_voice(instance: Companion, message: dict[str, Any]) -> None:
         return
     STATS.dictated(transcript.text)
     if message.get("autoSend", True):
-        await instance.chat(transcript.text, hub.broadcast)
+        await instance.chat(transcript.text, hub.broadcast, remote=remote)
 
 
 async def _handle_partial(instance: Companion, websocket: WebSocket, message: dict[str, Any]) -> None:

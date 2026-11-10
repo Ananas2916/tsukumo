@@ -44,18 +44,34 @@ def summary(tool: str, data: Any) -> str:
 
 
 class Approvals:
-    def __init__(self, broadcast: Broadcast) -> None:
+    def __init__(self, broadcast: Broadcast, broadcast_local: Broadcast | None = None) -> None:
         self.broadcast = broadcast
+        #: Requests only this PC may see and answer.
+        self.broadcast_local = broadcast_local or broadcast
         self.pending: dict[str, dict[str, Any]] = {}
         self._futures: dict[str, asyncio.Future[str]] = {}
         #: Requests the phone answered (the others were the PC).
         self._by: dict[str, str] = {}
 
-    def public(self) -> list[dict[str, Any]]:
-        return list(self.pending.values())
+    def public(self, remote: bool = False) -> list[dict[str, Any]]:
+        return [item for item in self.pending.values() if not (remote and item.get("local"))]
 
-    async def ask(self, source: str, label: str, tool: str, data: Any, project: str = "", wait: float = WAIT) -> str | None:
-        """Shows the request and waits for the click: "allow", "always", "deny" or None (no answer)."""
+    async def ask(
+        self,
+        source: str,
+        label: str,
+        tool: str,
+        data: Any,
+        project: str = "",
+        wait: float = WAIT,
+        local: bool = False,
+        choices: tuple[str, ...] = DECISIONS,
+    ) -> str | None:
+        """Shows the request and waits for the click: "allow", "always", "deny" or None (no answer).
+
+        ``local``: only this PC sees it and may answer (taking control of the PC, control.py).
+        ``choices``: the answers offered; anything else is refused.
+        """
         approval_id = uuid.uuid4().hex[:12]
         item = {
             "id": approval_id,
@@ -66,11 +82,14 @@ class Approvals:
             "project": str(project or "")[:80],
             "created": time.time(),
             "expires": time.time() + wait,
+            "choices": [choice for choice in choices if choice in DECISIONS],
+            "local": local,
         }
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.pending[approval_id] = item
         self._futures[approval_id] = future
-        await self.broadcast({"type": "approval", "event": "ask", "approval": item})
+        broadcast = self.broadcast_local if local else self.broadcast
+        await broadcast({"type": "approval", "event": "ask", "approval": item})
         decision: str | None = None
         try:
             decision = await asyncio.wait_for(future, wait)
@@ -82,11 +101,12 @@ class Approvals:
             self._futures.pop(approval_id, None)
             # Who answered and how: the phone shows "allowed from the PC" and drops its notification.
             by = self._by.pop(approval_id, "pc")
-            await self.broadcast({"type": "approval", "event": "closed", "id": approval_id, "decision": decision, "by": by if decision else None})
+            await broadcast({"type": "approval", "event": "closed", "id": approval_id, "decision": decision, "by": by if decision else None})
 
     def decide(self, approval_id: str, decision: str) -> bool:
         future = self._futures.get(approval_id)
-        if future is None or future.done() or decision not in DECISIONS:
+        item = self.pending.get(approval_id) or {}
+        if future is None or future.done() or decision not in item.get("choices", DECISIONS):
             return False
         future.set_result(decision)
         return True
@@ -101,6 +121,8 @@ class Approvals:
         future = self._futures.get(approval_id)
         if decision not in REMOTE_DECISIONS:
             return "mismatch"
+        if item is not None and item.get("local"):
+            return "mismatch"  # control of the PC is answered on the PC
         if item is None or future is None or future.done():
             return "gone"
         if " ".join(str(shown or "").split()) != " ".join(item["summary"].split()):

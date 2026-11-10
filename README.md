@@ -437,11 +437,20 @@ first thing you see.
   arrow from herself to the spot, in any program. Several steps come one at a
   time: a click on the spot (or "done") moves on, "back" and "stop" too. She
   looks at the screen only for questions like these (*Character → Show me
-  where* turns it off), and she only points: she never clicks or types for you.
+  where* turns it off), and here she only points.
   The brain says *what* to show; buttons, menus and fields that Windows can
   describe are found exactly from its accessibility tree, everything else
   (a circuit's pins, a canvas, a game) by the *eye*: any cloud or local model
   that sees images, chosen in the same card.
+- **Take control, on your command.** Say "take control and open the last
+  invoice in Downloads" (or press *Take control* in the island) and she uses
+  the mouse and the keyboard herself: she looks, acts a few steps, looks again,
+  until it's done. Only you can hand it over, only from this PC (never from the
+  phone); a coloured frame runs round the screen while she has it, and **Esc,
+  moving the mouse or "stop" takes it back at once**. Steps that can't be
+  undone (send, delete, buy, close without saving, a password field) wait for
+  your Allow in the island. Your agents can ask for it too (MCP `take_control`):
+  you allow or deny it in the island.
 - **Agent notifications.** One click adds `Stop`/`Notification` hooks to
   `~/.claude/settings.json` and a `notify` line to `~/.codex/config.toml`,
   backing up both files first.
@@ -575,7 +584,9 @@ summary is in [llms.txt](llms.txt).
 
 `scripts/tsukumo_mcp.py` is an MCP server (standard library only) that Claude
 Code, Codex, Gemini CLI and Cursor can use: `say`, `show` (a card in her chat),
-`remind`, `add_todo`, `add_note`, `agenda`, `presence`, `search_notes`. Connect
+`remind`, `add_todo`, `add_note`, `agenda`, `presence`, `search_notes`, and the
+wheel: `take_control` (you allow it in her island), `look_at_screen`, `click`,
+`type_text`, `press_keys`, `scroll`, `drag`, `release_control`. Connect
 it from Work → "Tsukumo's tools for your agents": Claude Code through its own
 `claude mcp add`, the others by adding an entry to their config (backed up).
 Each brain also declares what it can do by itself (files, commands, web, MCP,
@@ -678,6 +689,7 @@ Viseme timeline: `t` start (s), `d` duration, `v` viseme (`a i u e o sil`),
 | `GET/POST` | `/api/secretary/settings` · `/check` · `/refresh` | PC only: calendar links, mail account, home and travel mode |
 | `GET/POST/DELETE` | `/api/vault` · `/api/vault/{id}` | PC only: the vault (the value only to the PC) |
 | `POST` · `GET` | `/api/agent/say` · `/show` · `/presence` · `/agenda` · `/search` | PC only: what the MCP server calls |
+| `POST` · `GET` | `/api/agent/control/request` · `/look` · `/act` · `/release` | PC only: the agents' wheel (`backend/control.py`), after you allow it |
 | `GET/POST` | `/api/approvals` · `/api/approvals/{id}` | PC only: Claude Code's permission questions and their answers |
 | `POST` | `/api/phone/approvals/{id}` | from the phone: `allow` or `deny` one waiting request, with the command it showed (`summary`); never "always" |
 | `GET` | `/api/usage` | Claude Code / Codex / Antigravity limits and today's tokens |

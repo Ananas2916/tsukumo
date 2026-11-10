@@ -1219,6 +1219,17 @@ body.island-open #stage {
   filter: brightness(1.12);
 }
 
+/* Taking the wheel: the hand pill, lit while she has it. */
+.island-pill.control.hidden,
+.island-approval-btn.hidden {
+  display: none;
+}
+
+.island-pill.control.on {
+  color: #120c1c;
+  background: #b98cff;
+}
+
 /* Focus time: a quiet moon pill with the end time. */
 .island-pill.focus {
   color: #b9b2ff;

@@ -33,6 +33,7 @@
       "i18n.js",
       "desktop.js",
       "guide.js",
+      "hand.js",
       "pet-physics.js",
       "spotify.js",
       "updates.js",

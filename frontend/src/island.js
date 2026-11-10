@@ -187,7 +187,10 @@ export class Island {
     // Focus time: until when, a click ends it.
     this.focusPill = this._pill('focus', 'moon');
     this.focusPill.classList.add('focus');
-    pills.append(this.wardrobePill, this.musicPill, this.player, this.focusPill, this.powerPill);
+    // Taking the wheel (backend/control.py): hand it over, or take it back. Only in her desktop window.
+    this.controlPill = this._pill('control', 'hand');
+    this.controlPill.classList.add('control');
+    pills.append(this.wardrobePill, this.musicPill, this.player, this.focusPill, this.controlPill, this.powerPill);
 
     this.caption = node('div', 'island-caption');
     this.box.append(top, this.card, pills);
@@ -476,11 +479,27 @@ export class Island {
     if (asking) {
       const where = asking.project ? ` · ${asking.project}` : '';
       const more = this.hud.approvals.length > 1 ? ` (+${this.hud.approvals.length - 1})` : '';
-      this.approvalHead.textContent = t('{agent}{where} asks to use {tool}{more}', { agent: asking.label, where, tool: asking.tool || t('a tool'), more });
-      this.approvalWhat.textContent = asking.summary || '';
+      // Her own hands (control.py): "about to click «Send»", or an agent asking for the mouse.
+      const control = asking.tool === 'control';
+      const head = !control
+        ? t('{agent}{where} asks to use {tool}{more}', { agent: asking.label, where, tool: asking.tool || t('a tool'), more })
+        : this.hud.control?.active
+          ? t('{agent} is about to{more}:', { agent: asking.label, more })
+          : t('{agent} asks for your mouse and keyboard{more}', { agent: asking.label, more });
+      this.approvalHead.textContent = head;
+      this.approvalWhat.textContent = control ? tx(asking.summary || '') : asking.summary || '';
       const words = { allow: t('Allow'), always: t('Always'), deny: t('Deny') };
-      for (const button of this.approvalButtons) button.textContent = words[[...button.classList].find((name) => words[name])];
+      const offered = asking.choices ?? ['allow', 'always', 'deny'];
+      for (const button of this.approvalButtons) {
+        const decision = [...button.classList].find((name) => words[name]);
+        button.textContent = words[decision];
+        button.classList.toggle('hidden', !offered.includes(decision));
+      }
     }
+    const control = hud.control;
+    this.controlPill.classList.toggle('hidden', !hud.canControl);
+    this.controlPill.classList.toggle('on', Boolean(control?.active));
+    label(this.controlPill, control?.active ? t('Give it back') : t('Take control'));
     const until = hud.focusUntil;
     this.focusPill.classList.toggle('hidden', !until);
     if (until) label(this.focusPill, new Date(until * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }));

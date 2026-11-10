@@ -169,12 +169,16 @@ def test_mcp_handshake_and_tools(monkeypatch):
     assert reply["result"]["protocolVersion"] == "2025-03-26" and reply["result"]["capabilities"] == {"tools": {}}
     assert tsukumo_mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     tools = tsukumo_mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert {tool["name"] for tool in tools} == {"say", "show", "remind", "add_todo", "add_note", "agenda", "presence", "search_notes"}
+    assert {tool["name"] for tool in tools} == {
+        "say", "show", "remind", "add_todo", "add_note", "agenda", "presence", "search_notes",
+        # The wheel (backend/control.py): only after the user allows it in the island.
+        "take_control", "look_at_screen", "click", "type_text", "press_keys", "scroll", "drag", "release_control",
+    }  # fmt: skip
     assert tsukumo_mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"] == -32601
 
     calls = []
 
-    def fake_call(method, path, body=None):
+    def fake_call(method, path, body=None, timeout=15):
         calls.append((method, path, body))
         return {"spoken": False} if path == "/api/agent/say" else {"reminder": {"label": "Promemoria: x", "dueIso": "2026-10-13T12:30:00"}}
 
@@ -185,6 +189,46 @@ def test_mcp_handshake_and_tools(monkeypatch):
     assert calls[-1] == ("POST", "/api/reminders", {"kind": "reminder", "text": "x", "seconds": 1800.0}) and not reminded["result"]["isError"]
     bad = tsukumo_mcp.handle({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "remind", "arguments": {"text": "x"}}})
     assert bad["result"]["isError"]
+
+
+def test_mcp_connected_tells_which_brain_can_ask_for_data(tmp_path, monkeypatch):
+    codex = tmp_path / "config.toml"
+    monkeypatch.setattr(notify, "codex_config_path", lambda: codex)
+    monkeypatch.setattr(notify, "_mcp_seen", {})
+    assert notify.mcp_connected("codex") is False
+    assert notify.mcp_connected("openclaw") is False  # no MCP of hers there
+    notify.install_mcp_codex(codex)
+    assert notify.mcp_connected("codex") is False  # cached for a minute: no file reads every turn
+    monkeypatch.setattr(notify, "_mcp_seen", {})
+    assert notify.mcp_connected("codex") is True
+
+
+def test_mcp_control_tools(monkeypatch):
+    calls = []
+
+    def fake_call(method, path, body=None, timeout=15):
+        calls.append((method, path, body, timeout))
+        if path == "/api/agent/control/request":
+            return {"granted": True}
+        if path.startswith("/api/agent/control/look"):
+            return {"image": "iVBOR", "mime": "image/png", "width": 1440, "height": 900, "window": {"title": "Mail", "exe": "olk.exe"}}
+        return {"done": "Click «Send»"}
+
+    monkeypatch.setattr(tsukumo_mcp, "call", fake_call)
+    monkeypatch.setenv("TSUKUMO_AGENT", "claude-code")
+
+    def tool(name, arguments):
+        return tsukumo_mcp.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]
+
+    assert "You have control" in tool("take_control", {"reason": "reply to Marco"})["content"][0]["text"]
+    # The user answers in the island: the request waits much longer than the usual call.
+    assert calls[-1][3] >= 60 and calls[-1][2] == {"source": "claude-code", "reason": "reply to Marco"}
+    look = tool("look_at_screen", {})["content"]
+    assert look[0] == {"type": "image", "data": "iVBOR", "mimeType": "image/png"} and "Mail" in look[1]["text"]
+    tool("click", {"x": 10, "y": 20, "double": True, "confirm": True})
+    assert calls[-1][2] == {"source": "claude-code", "confirm": True, "x": 10, "y": 20, "action": "double"}
+    tool("press_keys", {"keys": "ctrl+enter"})
+    assert calls[-1][2]["action"] == "key" and calls[-1][2]["keys"] == "ctrl+enter"
 
 
 def test_mcp_when_tsukumo_is_off(monkeypatch):

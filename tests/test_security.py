@@ -268,6 +268,13 @@ def test_local_only_paths():
     assert local_only("GET", "/api/park")
 
 
+# The wheel (control.py): the agents' requests, looks and actions never answer the phone.
+def test_control_of_the_pc_is_local_only():
+    for path in ("/api/agent/control/request", "/api/agent/control/act", "/api/agent/control/release"):
+        assert local_only("POST", path)
+    assert local_only("GET", "/api/agent/control/look")
+
+
 # The phone page's shell: the only thing that opens from afar without a token.
 def test_public_shell_rules():
     assert public_shell("GET", "/mobile.html")
@@ -501,6 +508,47 @@ def test_the_guide_listens_only_to_her_window_on_this_pc(client, monkeypatch):
         threading_wait(0.02)
     assert events == ["hit"]
     assert chats[0]["glance"] is None and chats[0]["again"] is False
+
+
+def test_the_wheel_is_handed_over_only_from_this_pc(client, monkeypatch):
+    # The phone can neither register as the hand, nor start or answer for the wheel,
+    # and its chat says the phone can't hand it over (control.py).
+    from backend import server
+
+    calls, chats = [], []
+
+    async def hand_over():
+        calls.append("start")
+
+    async def shell_event(action):
+        calls.append(action)
+
+    async def chat(text, emit, **kwargs):
+        chats.append(kwargs)
+
+    monkeypatch.setattr(server.CONTROL, "hand_over", hand_over)
+    monkeypatch.setattr(server.CONTROL, "shell_event", shell_event)
+    monkeypatch.setattr(server.app.state.companion, "chat", chat)
+    remote = {"X-Forwarded-For": "100.64.0.7"}
+    with client.websocket_connect(f"/ws?tsukumo_token={server.POLICY.token}", headers=remote) as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "hello" and hello["control"] is None
+        ws.send_json({"type": "capabilities", "screen": True, "hand": True})
+        ws.send_json({"type": "control", "action": "start"})
+        ws.send_json({"type": "control", "action": "taken"})
+        ws.send_json({"type": "hand", "id": "x", "ok": True})
+        ws.send_json({"type": "chat", "text": "prendi il comando"})
+        _until_pong(ws)
+    assert calls == [] and not server.HAND_CLIENTS
+    with client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["control"] == {"active": False}
+        ws.send_json({"type": "control", "action": "start"})
+        _until_pong(ws)
+    for _ in range(50):
+        if calls and len(chats) == 1:
+            break
+        threading_wait(0.02)
+    assert calls == ["start"] and chats[0]["remote"] is True
 
 
 def test_a_glance_is_only_a_screenshot_of_hers(tmp_path):

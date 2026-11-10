@@ -51,6 +51,14 @@ contextBridge.exposeInMainWorld('companion', {
   /** The arrow's window: what to draw. */
   onGuideDraw: (callback) => listen('guide:draw', callback),
 
+  // --- taking the wheel (backend/control.py, electron/hand.js) ---------------
+  /** One input from the backend (click, keys, text...): refused unless a session is on. */
+  hand: (op) => ipcRenderer.invoke('pet:hand', op),
+  /** The session's state from the backend (`{state: 'on' | 'asking' | 'off'}`): the frame and the watch. */
+  setControl: (message) => ipcRenderer.send('control:state', message),
+  /** `{action: 'taken'}`: Esc, or your mouse, took the wheel back. */
+  onControlEvent: (callback) => listen('control:event', callback),
+
   // --- Tsukumo ---------------------------------------------------------------
   /**
    * Says whether the cursor is over an opaque pixel of her: the

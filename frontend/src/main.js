@@ -537,6 +537,10 @@ hud.onAction = async (id, detail) => {
     case 'approval':
       answerApproval(detail);
       break;
+    // The island's button: hand her the wheel, or take it back.
+    case 'control':
+      socket.send({ type: 'control', action: hud.control?.active ? 'release' : 'start' });
+      break;
     case 'focus':
       fetch(apiUrl('/api/focus'), { method: 'DELETE' }).catch(() => {});
       hud.setFocus(null);
@@ -594,8 +598,8 @@ function refreshStatus() {
 
 socket.on('open', () => {
   refreshStatus();
-  // Only her window in Electron can take screenshots.
-  if (pet?.captureScreen) socket.send({ type: 'capabilities', screen: true });
+  // Only her window in Electron can take screenshots, and use the mouse and keyboard.
+  if (pet?.captureScreen) socket.send({ type: 'capabilities', screen: true, hand: Boolean(pet.hand) });
 });
 
 /** Screenshot and the same message, with the file attached ("look at the screen"). */
@@ -663,9 +667,28 @@ socket.on('guide', (message) => {
   if (message.state === 'show' && message.step === 1) stage.play('look');
 });
 
+// Taking the wheel (backend/control.py): the shell does the inputs, shows the frame, watches Esc and your mouse.
+socket.on('hand', async (message) => {
+  try {
+    if (!pet?.hand) throw new Error('no hand here');
+    await pet.hand(message);
+    socket.send({ type: 'hand', id: message.id, ok: true });
+  } catch (error) {
+    socket.send({ type: 'hand', id: message.id, ok: false, error: String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') });
+  }
+});
+socket.on('control', (message) => {
+  const had = Boolean(hud.control?.active);
+  pet?.setControl?.(message);
+  hud.setControl(message.state === 'off' ? null : message);
+  if (!had && message.state === 'on') sfx.play('tick');
+});
+
 socket.on('close', () => {
-  // Without the backend nobody moves the guide on: the arrow goes.
+  // Without the backend nobody moves the guide on: the arrow goes. Nor does the wheel stay out.
   pet?.showGuide?.({ state: 'clear' });
+  pet?.setControl?.({ state: 'off' });
+  hud.setControl(null);
   state.backendState = 'idle';
   stage.setThinking(false);
   refreshStatus();
@@ -699,6 +722,10 @@ socket.on('hello', (message) => {
 
   hud.setFocus(message.secretary?.focus?.until ?? null);
   hud.setApprovals(message.approvals ?? []);
+  hud.canControl = Boolean(pet?.hand);
+  const control = message.control?.active ? { ...message.control, state: 'on' } : null;
+  pet?.setControl?.(control ?? { state: 'off' });
+  hud.setControl(control);
 
   // Nothing to load: she appears as soon as the backend answers.
   ui.hideOverlay();
@@ -1332,6 +1359,8 @@ if (pet) {
   // The guide: she looks at the spot she points at, and the click on it moves the steps on.
   pet.onGaze?.((point) => stage.setGazeTarget(point));
   pet.onGuideEvent?.((event) => socket.send({ type: 'guide', action: event.action }));
+  // Esc, or your mouse: the wheel is yours again.
+  pet.onControlEvent?.((event) => socket.send({ type: 'control', action: event.action }));
 
   // How long the PC has been idle, screen lock and unlock: sleep and waking up.
   pet.onPresence?.((message) => {
