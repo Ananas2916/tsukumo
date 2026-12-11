@@ -1219,4 +1219,12 @@ export const IT = {
   "I couldn't save it, sorry!": "Non sono riuscita a salvarla, scusa!",
   "Advanced settings": "Impostazioni avanzate",
   "Work, Engines and the expert options. Off, she stays simple.": "Lavoro, Motori e le opzioni da esperti. Spento, lei resta semplice.",
+  "Chef hat": "Cappello da cuoco",
+  "Pirate hat": "Cappello da pirata",
+  "Beret": "Basco",
+  "Flower crown": "Corona di fiori",
+  "Graduation cap": "Tocco di laurea",
+  "Bunny ears": "Orecchie da coniglio",
+  "Cowboy hat": "Cappello da cowboy",
+  "Beanie": "Berretto di lana",
 };

@@ -117,6 +117,48 @@ const ART = {
       <ellipse cx="32" cy="11.3" rx="11.4" ry="1.9" fill="#3a3344" stroke="${INK}" stroke-width="1.2"/>
       <path d="M20.3 31.6L20.4 27.6Q32 29.4 43.6 27.6L43.7 31.6Q32 33.6 20.3 31.6Z" fill="#c8324a"/>`,
   },
+  chef: {
+    front: `<path d="M20.5 33L21 25Q14 23 15.5 16Q18 10.5 24 12.5Q26 6.5 32 6.5Q38 6.5 40 12.5Q46 10.5 48.5 16Q50 23 43 25L43.5 33Q32 35 20.5 33Z" fill="#fdfcff" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M21 27.5Q32 29.5 43 27.5" stroke="#cfcbd9" stroke-width="1" fill="none"/>`,
+  },
+  pirate: {
+    front: `<path d="M22 30Q22 15 32 13Q42 15 42 30Z" fill="#221d2b" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M7 27Q13 34 32 34Q51 34 57 27Q52 31 44 29Q38 25 32 26Q26 25 20 29Q12 31 7 27Z" fill="#221d2b" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M9.5 28.8Q20 33 32 32.6Q44 33 54.5 28.8" stroke="#f2c14e" stroke-width="1.1" fill="none"/>
+      <circle cx="32" cy="21" r="2.6" fill="#fdfcff"/><path d="M29.5 25l5-1.5M29.5 23.5l5 1.5" stroke="#fdfcff" stroke-width=".9"/>`,
+  },
+  beret: {
+    front: `<path d="M17 20Q19 11 33 10Q47 10 48 17Q47 22 32 23Q20 23.5 17 20Z" fill="#d63846" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M24 21.6Q32 23.4 41 21.4" stroke="#b02a3a" stroke-width="1.6" fill="none"/>
+      <path d="M36 10.2l1.6-3" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/><path d="M36 10.2l1.6-3" stroke="#b02a3a" stroke-width="1.1" stroke-linecap="round"/>`,
+  },
+  flowers: {
+    front: `<path d="M18 31Q32 27 46 31" stroke="#5fae5a" stroke-width="1.8" fill="none"/>
+      ${[[19, 31, '#ff9ec7'], [25.5, 29.2, '#ffd166'], [32, 28.6, '#fdfcff'], [38.5, 29.2, '#c59bff'], [45, 31, '#ff9ec7']]
+        .map(([x, y, c]) => `<g transform="translate(${x} ${y})">${[0, 72, 144, 216, 288].map((a) => `<circle transform="rotate(${a}) translate(0 -2)" r="1.7" fill="${c}" stroke="${INK}" stroke-width=".6"/>`).join('')}<circle r="1.1" fill="#f59e2b"/></g>`)
+        .join('')}`,
+  },
+  graduation: {
+    front: `<path d="M22 21L22 30Q32 33 42 30L42 21Z" fill="#221d2b" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M8 17L32 9 56 17 32 25Z" fill="#221d2b" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M32 17L49 21V29" stroke="#f2c14e" stroke-width="1.2" fill="none"/><path d="M47.6 28.5h2.8l-.6 4.5h-1.6z" fill="#f2c14e" stroke="${INK}" stroke-width=".7"/>
+      <circle cx="32" cy="17" r="1.4" fill="#f2c14e"/>`,
+  },
+  bunny: {
+    front: `<g stroke="${INK}" stroke-width="1.4"><ellipse cx="25" cy="15" rx="4.4" ry="12" transform="rotate(-12 25 15)" fill="#fdfcff"/><ellipse cx="39" cy="15" rx="4.4" ry="12" transform="rotate(12 39 15)" fill="#fdfcff"/></g>
+      <ellipse cx="25" cy="15.5" rx="2.1" ry="8.5" transform="rotate(-12 25 15)" fill="#ff9ec7"/><ellipse cx="39" cy="15.5" rx="2.1" ry="8.5" transform="rotate(12 39 15)" fill="#ff9ec7"/>`,
+  },
+  cowboy: {
+    front: `<path d="M21.5 30L22.5 15Q26 11 30 13.5Q32 15 34 13.5Q38 11 41.5 15L42.5 30Z" fill="#9a6233" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M5 23Q9 33 32 33Q55 33 59 23Q55 28.5 44 28.5Q32 31 20 28.5Q9 28.5 5 23Z" fill="#9a6233" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M22.2 26Q32 28 41.8 26L41.9 28.4Q32 30.4 22.1 28.4Z" fill="#4a2f1a"/>`,
+  },
+  beanie: {
+    front: `<path d="M18 32Q16 13 32 11Q48 13 46 32Z" fill="#3fb6a8" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
+      <rect x="16" y="28" width="32" height="7" rx="3" fill="#2f8f84" stroke="${INK}" stroke-width="1.5"/>
+      <path d="M20 29v5M24 29v5M28 29v5M32 29v5M36 29v5M40 29v5M44 29v5" stroke="#26776e" stroke-width=".8"/>
+      <circle cx="32" cy="9.5" r="4.4" fill="#fdfcff" stroke="${INK}" stroke-width="1.4"/>`,
+  },
 };
 
 /** The decorations (EXTRAS), drawn over the face and under the outfit (a hat's brim covers the bow). */

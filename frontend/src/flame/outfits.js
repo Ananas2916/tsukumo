@@ -804,6 +804,145 @@ const BUILD = {
     piece(head, lathe([[0.344, 0.288], [0.345, 0.374]]), 0xc8324a, { ...stiff, line: 0.006 });
     return { head, hat: true, top: 0.14, left: 0.57, right: 0.57 };
   },
+
+  chef(u) {
+    // A tall puffy chef's toque: the band hugs her, the puff covers the tip.
+    const head = new THREE.Group();
+    const stiff = { uniforms: u, rigid: [0.25, 0.86] };
+    piece(head, lathe([[0.335, 0.25], [0.34, 0.42], [0.4, 0.47], [0.45, 0.58], [0.44, 0.7], [0.36, 0.8], [0.2, 0.85], [0.0005, 0.86]]), 0xfdfcff, stiff);
+    piece(head, lathe([[0.34, 0.25], [0.345, 0.3], [0.345, 0.4], [0.34, 0.42]]), 0xeceaf2, { ...stiff, line: 0.006 });
+    return { head, hat: true, top: 0.1, left: 0.5, right: 0.5 };
+  },
+
+  pirate(u) {
+    // A black tricorn with a gold trim: the brim turns up in three points.
+    const head = new THREE.Group();
+    const stiff = { uniforms: u, rigid: [0.26, 0.86] };
+    piece(head, lathe([[0.325, 0.27], [0.33, 0.55], [0.27, 0.74], [0.14, 0.84], [0.0005, 0.86]]), 0x221d2b, stiff);
+    const upturn = (v) => {
+      const r = Math.hypot(v.x, v.z);
+      const a = Math.atan2(v.x, v.z) + Math.PI / 3;
+      v.y += 0.2 * Math.max(0, (r - 0.31) / 0.3) * (0.5 + 0.5 * Math.cos(3 * a)) ** 2;
+    };
+    const brim = [[0.31, 0.25], [0.58, 0.245], [0.61, 0.262], [0.58, 0.276], [0.31, 0.282], [0.31, 0.25]];
+    piece(head, lathe(brim, upturn, 72), 0x221d2b, { ...stiff, side: THREE.DoubleSide });
+    piece(head, lathe([[0.6, 0.256], [0.615, 0.27]], upturn, 72), 0xf2c14e, { ...stiff, line: 0.005 });
+    return { head, hat: true, top: 0.12, left: 0.64, right: 0.64 };
+  },
+
+  beret(u) {
+    // A red painter's beret, worn sideways on the tip, with its little stalk.
+    const head = new THREE.Group();
+    const stiff = { uniforms: u, rigid: [0.5, 0.8] };
+    piece(head, baked(new THREE.SphereGeometry(1, 32, 16).scale(0.32, 0.12, 0.32), { pos: new THREE.Vector3(0.06, 0.68, 0), rot: [0, 0, -0.32] }), 0xd63846, stiff);
+    piece(head, baked(new THREE.TorusGeometry(0.2, 0.025, 10, 40), { pos: new THREE.Vector3(0.02, 0.58, 0), rot: [Math.PI / 2, -0.32, 0] }), 0xb02a3a, { ...stiff, line: 0.006 });
+    piece(head, baked(new THREE.CylinderGeometry(0.012, 0.016, 0.07, 8), { pos: new THREE.Vector3(0.1, 0.8, 0), rot: [0, 0, -0.32] }), 0xb02a3a, { ...stiff, line: 0.005 });
+    return { head, hat: true, top: 0.06, left: 0.45, right: 0.5 };
+  },
+
+  flowers(u) {
+    // A crown of little flowers around her head, on a green vine.
+    const head = new THREE.Group();
+    const y = 0.3;
+    const r = radiusAt(y) + 0.02;
+    const stiff = { uniforms: u, rigid: [0.25, 0.4] };
+    piece(head, baked(new THREE.TorusGeometry(r, 0.018, 8, 56), { pos: new THREE.Vector3(0, y, 0), rot: [Math.PI / 2, 0, 0] }), 0x5fae5a, { ...stiff, line: 0.006 });
+    const colors = [0xff9ec7, 0xffd166, 0xfdfcff, 0xc59bff];
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i * Math.PI * 2) / 12;
+      const at = new THREE.Vector3(Math.sin(a) * (r + 0.02), y + 0.012, Math.cos(a) * (r + 0.02));
+      for (let k = 0; k < 5; k += 1) {
+        const b = (k * Math.PI * 2) / 5;
+        const petal = new THREE.SphereGeometry(1, 10, 8).scale(0.026, 0.026, 0.014);
+        const off = new THREE.Vector3(Math.cos(b) * 0.026, Math.sin(b) * 0.026, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+        piece(head, baked(petal, { pos: at.clone().add(off), rot: [0, a, 0] }), colors[i % colors.length], { ...stiff, line: 0.004 });
+      }
+      piece(head, baked(new THREE.SphereGeometry(0.016, 8, 6), { pos: at.clone().add(new THREE.Vector3(Math.sin(a) * 0.012, 0, Math.cos(a) * 0.012)) }), 0xf59e2b, { ...stiff, line: 0 });
+    }
+    return { head, hat: true, top: 0 };
+  },
+
+  graduation(u) {
+    // A graduation cap: the square board on top, the tassel swinging from it.
+    const head = new THREE.Group();
+    const black = 0x221d2b;
+    const stiff = { uniforms: u, rigid: [0.26, 0.82] };
+    piece(head, lathe([[0.33, 0.26], [0.32, 0.5], [0.24, 0.7], [0.12, 0.79], [0.0005, 0.8]]), black, stiff);
+    piece(head, baked(new THREE.BoxGeometry(0.66, 0.035, 0.66), { pos: new THREE.Vector3(0, 0.81, 0), rot: [0, Math.PI / 4, 0] }), black, stiff);
+    piece(head, baked(new THREE.SphereGeometry(0.03, 10, 8), { pos: new THREE.Vector3(0, 0.835, 0) }), 0xf2c14e, { ...stiff, line: 0.005 });
+    const tassel = new THREE.Group();
+    tassel.position.set(0.44, 0.82, 0);
+    head.add(tassel);
+    piece(tassel, baked(new THREE.CylinderGeometry(0.008, 0.008, 0.18, 6), { pos: new THREE.Vector3(0, -0.09, 0) }), 0xf2c14e, { line: 0.004 });
+    piece(tassel, baked(new THREE.ConeGeometry(0.03, 0.08, 10), { pos: new THREE.Vector3(0, -0.2, 0), rot: [Math.PI, 0, 0] }), 0xf2c14e, { line: 0.005 });
+    return {
+      head,
+      hat: true,
+      top: 0.1,
+      left: 0.5,
+      right: 0.52,
+      swing(dx, dy, t) {
+        tassel.rotation.z = Math.sin(t * 2.2) * 0.12 + dx * 0.5;
+        tassel.rotation.x = -dy * 0.4;
+      },
+    };
+  },
+
+  bunny(u) {
+    // Long bunny ears, white with pink inside, that flop now and then.
+    const head = new THREE.Group();
+    const ears = [1, -1].map((side) => {
+      const deg = side * 24;
+      const base = new THREE.Group();
+      base.position.copy(onSurface(0.36, deg, -0.03));
+      base.rotation.z = -side * 0.22;
+      head.add(base);
+      const ear = new THREE.Group();
+      base.add(ear);
+      piece(ear, new THREE.SphereGeometry(1, 20, 14).scale(0.075, 0.27, 0.04).translate(0, 0.24, 0), 0xfdfcff, { line: 0.009 });
+      piece(ear, new THREE.SphereGeometry(1, 16, 12).scale(0.042, 0.2, 0.012).translate(0, 0.25, 0.033), 0xff9ec7, { line: 0 });
+      return ear;
+    });
+    return {
+      head,
+      top: 0.12,
+      swing(dx, dy, t) {
+        ears.forEach((ear, i) => {
+          const side = i ? -1 : 1;
+          const flop = Math.max(0, Math.sin(t * 0.9 + i * 2.4)) ** 24;
+          ear.rotation.z = -side * flop * 0.5 + dx * 0.25;
+          ear.rotation.x = -dy * 0.3 - flop * 0.15;
+        });
+      },
+    };
+  },
+
+  cowboy(u) {
+    // A brown cowboy hat: a dented crown and a wide brim curling up at the sides.
+    const head = new THREE.Group();
+    const brown = 0x9a6233;
+    const stiff = { uniforms: u, rigid: [0.26, 0.82] };
+    const dent = (v) => {
+      v.y -= 0.06 * Math.exp(-((v.x / 0.08) ** 2)) * Math.max(0, (v.y - 0.6) / 0.2);
+    };
+    piece(head, lathe([[0.33, 0.27], [0.34, 0.5], [0.33, 0.7], [0.27, 0.8], [0.0005, 0.82]], dent), brown, stiff);
+    const curl = (v) => {
+      v.y += 0.13 * Math.max(0, (Math.abs(v.x) - 0.3) / 0.35) ** 2;
+    };
+    const brim = [[0.31, 0.25], [0.64, 0.245], [0.67, 0.262], [0.64, 0.276], [0.31, 0.282], [0.31, 0.25]];
+    piece(head, lathe(brim, curl, 72), brown, { ...stiff, side: THREE.DoubleSide });
+    piece(head, lathe([[0.343, 0.29], [0.344, 0.35]]), 0x4a2f1a, { ...stiff, line: 0.006 });
+    return { head, hat: true, top: 0.06, left: 0.7, right: 0.7 };
+  },
+
+  beanie(u) {
+    // A soft knitted beanie with a ribbed cuff and a pompom: it bends with the tip.
+    const head = new THREE.Group();
+    piece(head, lathe([[0.37, 0.24], [0.37, 0.34], [0.34, 0.54], [0.25, 0.71], [0.12, 0.81], [0.0005, 0.83]]), 0x3fb6a8, { uniforms: u });
+    piece(head, lathe([[0.37, 0.2], [0.392, 0.23], [0.395, 0.29], [0.38, 0.33], [0.37, 0.34]], null, 48), 0x2f8f84, { uniforms: u });
+    piece(head, baked(new THREE.SphereGeometry(0.1, 16, 12), { pos: new THREE.Vector3(0, 0.89, 0) }), 0xfdfcff, { uniforms: u });
+    return { head, hat: true, top: 0.2 };
+  },
 };
 
 /** A flat shape made thick (centred on its plane), with soft edges. */

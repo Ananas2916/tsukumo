@@ -32,6 +32,14 @@ export const OUTFITS = [
   'witch',
   'santa',
   'party',
+  'chef',
+  'pirate',
+  'beret',
+  'flowers',
+  'graduation',
+  'bunny',
+  'cowboy',
+  'beanie',
 ];
 
 /** The possible choices: "auto" follows the seasons, "none" nothing. */
@@ -58,6 +66,14 @@ export const OUTFIT_LABELS = {
   witch: t('Witch hat'),
   santa: t('Santa hat'),
   party: t('Party hat'),
+  chef: t('Chef hat'),
+  pirate: t('Pirate hat'),
+  beret: t('Beret'),
+  flowers: t('Flower crown'),
+  graduation: t('Graduation cap'),
+  bunny: t('Bunny ears'),
+  cowboy: t('Cowboy hat'),
+  beanie: t('Beanie'),
 };
 
 /**
