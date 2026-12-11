@@ -7,6 +7,23 @@
 
 export const NEWS = [
   {
+    version: '3.4.1',
+    en: [
+      'Christmas edition: snow falls on my island and in the dashboard until 6 January.',
+      'Christmas outfits: reindeer antlers with a red nose, an elf hat, earmuffs.',
+      'Eight more: chef, pirate, beret, flower crown, graduation cap, bunny ears, cowboy hat, beanie.',
+    ],
+    it: [
+      'Edizione di Natale: nevica sulla mia isola e nella dashboard fino al 6 gennaio.',
+      'Vestiti natalizi: corna da renna col naso rosso, cappello da elfo, paraorecchie.',
+      'E altri otto: cuoco, pirata, basco, corona di fiori, tocco di laurea, orecchie da coniglio, cowboy, berretto di lana.',
+    ],
+    say: {
+      en: "I'm version {version}, the Christmas one: look, it's snowing! And I have new clothes.",
+      it: 'Sono la {version}, quella di Natale: guarda, nevica! E ho dei vestiti nuovi.',
+    },
+  },
+  {
     version: '3.4.0',
     en: [
       'Automatic brain: I use your free plans in a row and switch by myself when one runs out.',
