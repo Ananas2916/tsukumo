@@ -476,6 +476,21 @@ WINDOW_WORDS = {
 }
 
 
+def full_until(snapshot: dict[str, Any] | None, agent_id: str, now: float | None = None) -> float | None:
+    """When the agent's fullest limit resets, if one is used up (100%) right now; else None."""
+    now = time.time() if now is None else now
+    for agent in (snapshot or {}).get("agents") or []:
+        if agent.get("id") != agent_id:
+            continue
+        ends = [
+            float(limit["resetsAt"])
+            for limit in agent.get("limits") or []
+            if float(limit.get("used") or 0) >= 100 and limit.get("resetsAt") and float(limit["resetsAt"]) > now
+        ]
+        return max(ends) if ends else None
+    return None
+
+
 def window_words(minutes: int | None, lang: str) -> str:
     table = WINDOW_WORDS["it" if lang == "it" else "en"]
     if minutes in table:

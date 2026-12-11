@@ -144,6 +144,9 @@ def create_llm_client(
             temperature=_number(options.get("TEMPERATURE"), settings.temperature),
         )
 
+    if backend == "auto":
+        return _create_chain(settings, options)
+
     if backend == "ollama":
         url = str(options.get("OLLAMA_URL") or settings.ollama_url).rstrip("/")
         model = str(options.get("OLLAMA_MODEL") or settings.ollama_model)
@@ -280,6 +283,84 @@ def create_llm_client(
         )
 
     raise ValueError(f"Backend LLM sconosciuto: {requested!r}")
+
+
+def _create_chain(settings: Settings, options: dict[str, object]) -> LLMClient:
+    """The automatic brain: the free plans in a row, switched by themselves (``chain.py``)."""
+    import time
+
+    from .chain import BrainChain
+    from .cli_agents import find_antigravity, resolve_executable, split_command
+
+    def fresh(provider: str) -> dict[str, object]:
+        # Read again at every turn: a key saved in Engines counts at once.
+        return Settings.from_env().provider_config("llm", provider)
+
+    usage: list = []
+
+    def codex_full() -> str | None:
+        """Codex writes its limits in its own logs: a used-up one is skipped before trying."""
+        from ..usage import UsageService, full_until
+
+        if not usage:
+            usage.append(UsageService(settings.state_dir))
+        try:
+            until = full_until(usage[0].snapshot(), "codex")
+        except Exception:
+            return None
+        if until is None:
+            return None
+        return "limit reached until " + time.strftime("%H:%M", time.localtime(until))
+
+    def look(link: str) -> str | None:
+        spec = LLM_REGISTRY.get(link)
+        if spec is None or link == "auto":
+            return "unknown engine"
+        config = fresh(link)
+        if link == "codex":
+            client = CodexClient(command=str(config.get("CODEX_COMMAND") or ""))
+            return "not installed" if not client.executable else client._login_problem() or codex_full()
+        if link == "antigravity":
+            return None if find_antigravity(str(config.get("ANTIGRAVITY_COMMAND") or "")) else "not installed"
+        if link == "claude_code":
+            return None if resolve_executable(str(config.get("CLAUDE_CODE_COMMAND") or "claude")) else "not installed"
+        if link in CLI_AGENT_PRESETS:
+            command = str(config.get(f"{link.upper()}_COMMAND") or CLI_AGENT_PRESETS[link])
+            return None if resolve_executable((split_command(command) or [""])[0]) else "not installed"
+        key = f"{link.upper()}_API_KEY"
+        if any(f.env == key for f in spec.fields) and not str(config.get(key) or "").strip():
+            return "no API key"
+        return None
+
+    seen: dict[str, tuple[float, str | None]] = {}
+
+    def available(link: str) -> str | None:
+        # Looking for a program walks the disk: once a minute is plenty.
+        hit = seen.get(link)
+        if hit and time.monotonic() - hit[0] < 60:
+            return hit[1]
+        seen[link] = (time.monotonic(), look(link))
+        return seen[link][1]
+
+    def make(provider: str, overrides: dict[str, object]) -> LLMClient:
+        return create_llm_client(Settings.from_env(), provider, overrides)
+
+    def label(link: str) -> str:
+        spec = LLM_REGISTRY.get(link)
+        return spec.label if spec else link
+
+    raw = str(options.get("AUTO_ORDER") or "gemini,antigravity,codex,claude_code")
+    order = tuple(LLM_REGISTRY.resolve(x.strip()) or x.strip() for x in raw.split(",") if x.strip())
+    logger.info("Backend LLM: auto (%s)", " -> ".join(order))
+    return BrainChain(
+        make=make,
+        options=fresh,
+        order=order,
+        state_path=settings.state_dir / "brain_chain.json",
+        available=available,
+        local=None,
+        label=label,
+    )
 
 
 #: Who can write the chatter: the models, not the agents (which keep a

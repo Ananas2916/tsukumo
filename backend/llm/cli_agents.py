@@ -546,6 +546,10 @@ def find_codex(explicit: str = "") -> str | None:
         root = Path.home() / editor / "extensions"
         if root.is_dir():
             candidates.extend(root.glob(f"openai.chatgpt-*/bin/*/{name}"))
+    # The one the Log in button downloads (brain_login.py).
+    own = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "bin" / name
+    if own.is_file():
+        candidates.append(own)
     if not candidates:
         return None
     return str(max(candidates, key=lambda path: path.stat().st_mtime))

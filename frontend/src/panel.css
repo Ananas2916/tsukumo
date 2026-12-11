@@ -2365,3 +2365,51 @@ textarea.field-input {
 .card-msg small {
   color: var(--muted);
 }
+
+/* The automatic brain's links (panel/brainlinks.js). */
+.brain-chain {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brain-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+}
+
+.brain-link i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #888;
+}
+
+.brain-link.ready i {
+  background: #3ecf8e;
+}
+
+.brain-link.resting i {
+  background: #f5a524;
+}
+
+.brain-link span {
+  flex: 1;
+}
+
+.brain-link .brain-login {
+  padding: 3px 12px;
+  text-decoration: none;
+}
+
+.google-connect {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}

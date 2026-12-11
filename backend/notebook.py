@@ -226,8 +226,8 @@ class Notebook:
             self._save()
         return removed
 
-    def done_since(self, since: float) -> list[Todo]:
-        return [item for item in self.todos(include_done=True) if item.done is not None and item.done >= since]
+    def done_since(self, since: float, now: float | None = None) -> list[Todo]:
+        return [item for item in self.todos(include_done=True, now=now) if item.done is not None and item.done >= since]
 
     def prune(self, now: float | None = None) -> None:
         now = time.time() if now is None else now

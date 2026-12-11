@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('companion', {
   // --- showing where (backend/guide.py) ---------------------------------------
   /** Screenshot of the display being worked on, with where it sits: `{file, display, image, window}`. */
   glance: () => ipcRenderer.invoke('pet:glance'),
+  takeGoogleKey: () => ipcRenderer.invoke('pet:google-key'),
   /** A step from the backend (`{state: 'show' | 'looking' | 'lost' | 'clear', ...}`): main draws the arrow. */
   showGuide: (message) => ipcRenderer.send('guide:show', message),
   /** Where she is in her window, as fractions `{cx, cy, half}`: the arrow starts there. */

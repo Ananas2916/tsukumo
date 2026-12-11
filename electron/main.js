@@ -1644,6 +1644,30 @@ handleIpc('pet:copy-secret', async (_event, id) => {
   }
 });
 
+/**
+ * "Connect Google" in the welcome: the user copies the free Gemini key in
+ * AI Studio and comes back. Only a value shaped like a Google API key is ever
+ * read from the clipboard; it goes straight to the backend (local only) and
+ * the clipboard is emptied: the page never sees the key.
+ */
+handleIpc('pet:google-key', async () => {
+  const match = /^\s*(AIza[0-9A-Za-z_-]{35})\s*$/.exec(clipboard.readText() || '');
+  if (!match) return false;
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/providers/options`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'llm', provider: 'gemini', options: { GEMINI_API_KEY: match[1] } }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return false;
+    if (clipboard.readText().trim() === match[1]) clipboard.clear();
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 // Reminders and notifications: even with the character covered or in full screen.
 onIpc('pet:notify', (_event, { title, body } = {}) => {
   if (!Notification.isSupported()) return;

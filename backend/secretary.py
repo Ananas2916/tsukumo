@@ -727,7 +727,7 @@ class Secretary:
     def recap_text(self, lang: str, now: float) -> str:
         today = date.fromtimestamp(now)
         start = datetime.combine(today, datetime.min.time()).timestamp()
-        done = self.notebook.done_since(start)
+        done = self.notebook.done_since(start, now=now)
         left = self.notebook.todos()
         parts = []
         if done:

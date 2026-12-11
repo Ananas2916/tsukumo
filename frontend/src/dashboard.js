@@ -19,6 +19,7 @@
  * receives every message; the chat is the same (panel/chat.js).
  */
 
+import { isAdvanced } from './advanced.js';
 import { apiUrl } from './config.js';
 import { el, iconButton, readSetting } from './dom.js';
 import { EnginesView } from './engines.js';
@@ -61,10 +62,10 @@ const store = {
 const SECTIONS = [
   { id: 'home', label: t('Home'), icon: 'dashboard' },
   { id: 'agenda', label: t('Agenda'), icon: 'clock', sub: t('Timers, reminders, to-dos and her secretary') },
-  { id: 'work', label: t('Work'), icon: 'briefcase', sub: t("Your agents' limits, hooks and notifications") },
+  { id: 'work', label: t('Work'), icon: 'briefcase', sub: t("Your agents' limits, hooks and notifications"), advanced: true },
   { id: 'character', label: t('Character'), icon: 'character', sub: t('Her look, her voice and what she knows about you'), group: 'her' },
-  { id: 'engines', label: t('Engines'), icon: 'engines', sub: t('The brain, the voice and the hearing she runs on'), group: 'her' },
-];
+  { id: 'engines', label: t('Engines'), icon: 'engines', sub: t('The brain, the voice and the hearing she runs on'), group: 'her', advanced: true },
+].filter((section) => !section.advanced || isAdvanced());
 
 const STATE_TEXT = {
   online: t('ready'),

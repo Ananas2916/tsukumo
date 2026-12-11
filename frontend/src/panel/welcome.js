@@ -21,6 +21,7 @@ import { el, readSetting, writeSetting } from '../dom.js';
 import { t, tx } from '../i18n.js';
 import { paletteKey, PALETTE_LABELS, swatchColor } from '../flame/palettes.js';
 import { icon } from '../icons.js';
+import { brainLinks } from './brainlinks.js';
 
 export const ONBOARDED = 'dc:onboarded';
 
@@ -216,12 +217,14 @@ export class Welcome {
     const intro = el('p', {}, t("Looking at what's on your PC…"));
     const list = el('div', { class: 'welcome-choices' });
     const status = el('p', { class: 'hint' });
+    const links = el('div', { class: 'welcome-links' });
     const node = el(
       'div',
       { class: 'welcome-step' },
       el('h2', {}, t('The brain')),
       intro,
       list,
+      links,
       status,
       el(
         'button',
@@ -231,11 +234,11 @@ export class Welcome {
       ),
       this._footer(() => this._go(1)),
     );
-    this._fillBrain(intro, list, status);
+    this._fillBrain(intro, list, status, links);
     return node;
   }
 
-  async _fillBrain(intro, list, status) {
+  async _fillBrain(intro, list, status, links) {
     let data;
     try {
       await request(`/api/setup?wait=${DETECT_WAIT}`).catch(() => null);
@@ -251,8 +254,16 @@ export class Welcome {
       .filter(([, result]) => result?.found)
       .map(([id]) => specs.get(id))
       .filter(Boolean);
+    const auto = specs.get('auto');
+    if (auto) {
+      found.splice(0, found.length, auto, ...found.filter((spec) => spec.id !== 'auto'));
+    }
     let selected = data.selected?.llm;
     const render = () => {
+      links.replaceChildren();
+      if (selected === 'auto') {
+        links.append(el('p', { class: 'hint' }, t('Log in to the free ones you like: I use them in a row and switch by myself when one runs out.')), brainLinks(this.app.toast).node);
+      }
       list.replaceChildren(
         ...found.map((spec) =>
           el(
@@ -273,14 +284,16 @@ export class Welcome {
                 render();
               },
             },
-            el('strong', {}, tx(spec.label)),
+            el('strong', {}, spec.id === 'auto' ? `${tx(spec.label)} · ${t('recommended')}` : tx(spec.label)),
             el('small', {}, tx(spec.tagline) ?? ''),
           ),
         ),
       );
     };
     render();
-    intro.textContent = found.length
+    intro.textContent = found.length > (auto ? 1 : 0) || auto
+      ? t('Pick one. Automatic needs nothing but a free account: I take care of the rest.')
+      : found.length
       ? t('I found these on your PC. Pick one: the others (and online services) are in the Engines tab.')
       : t("I didn't find agents or models on the PC. In the Engines tab you can connect one: Claude Code, Codex, LM Studio, Ollama or a service's key.");
     const current = specs.get(selected);

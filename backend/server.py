@@ -889,6 +889,28 @@ def _brain_choices() -> list[dict[str, Any]]:
     return choices
 
 
+@app.get("/api/brain/chain")
+async def brain_chain() -> dict[str, Any]:
+    """Who answers in the automatic brain, who's resting and till when (llm/chain.py)."""
+    llm = getattr(_current(), "llm", None)
+    links = llm.links() if hasattr(llm, "links") else []
+    return {"auto": bool(links), "links": links, "current": getattr(llm, "current", "")}
+
+
+@app.post("/api/setup/codex")
+async def setup_codex() -> dict[str, Any]:
+    """"Log in" for Codex: download its official build if missing, open its sign-in (brain_login.py)."""
+    from . import brain_login
+
+    try:
+        exe = await brain_login.install_codex()
+        await asyncio.to_thread(brain_login.open_codex_login, exe)
+    except Exception as exc:
+        logger.warning("Codex log in: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Codex couldn't be set up: {exc}") from exc
+    return {"ok": True}
+
+
 @app.get("/api/brain")
 async def brain() -> dict[str, Any]:
     """The active brain and the ones already set up, for the phone."""

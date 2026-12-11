@@ -619,6 +619,34 @@ LLM_REGISTRY.register(
 
 LLM_REGISTRY.register(
     ProviderSpec(
+        id="auto",
+        label="Automatic (free plans)",
+        kind="llm",
+        category="agent",
+        pricing="free",
+        tagline="Uses your free plans in a row and switches by itself when one runs out.",
+        description=(
+            "A chain of the brains you already have: Gemini with a free key, Antigravity, Codex, Claude Code. "
+            "When one answers \"limit reached\" it rests (5 minutes, then longer each time, up to a day) and "
+            "the next one answers the same message. Models are never stored: Gemini's newest free one is asked "
+            "to Google every day and as soon as one is retired, the agents use their own default."
+        ),
+        local=False,
+        aliases=("chain",),
+        fields=(
+            ProviderField(
+                env="AUTO_ORDER",
+                label="Order",
+                default="gemini,antigravity,codex,claude_code",
+                help="Engine ids, the first that's set up and not resting answers. Keys and programs are the ones saved for each engine.",
+            ),
+        ),
+        requires=(),
+    )
+)
+
+LLM_REGISTRY.register(
+    ProviderSpec(
         id="gemini",
         label="Google Gemini",
         kind="llm",

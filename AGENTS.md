@@ -26,7 +26,7 @@ and her own sounds (`sfx.js`, synthesized: never ship sound or model files).
 | `backend/phone.py`, `frontend/mobile.html`, `frontend/src/mobile/` | **Phone access**: Tailscale detection, the QR page `/api/phone`, the text-only chat page |
 | `backend/pipeline.py` | `Companion`: brain stream → sentences → TTS → visemes → broadcast; cancel; echo detection |
 | `backend/provider_specs.py` | Declarative registry of every engine (LLM, TTS, STT). The panel renders itself from it |
-| `backend/llm/` | `cli_agents.py` (Claude Code, Codex, Antigravity, Gemini CLI… via subprocess), `openclaw.py`, `openai_compatible.py`, `ollama.py`, `anthropic.py`, `gemini.py`, `mock.py`, `detect.py` |
+| `backend/llm/` | `chain.py` (the "auto" brain: free plans in a row, rest on "limit reached", Gemini model picked by itself), `cli_agents.py` (Claude Code, Codex, Antigravity, Gemini CLI… via subprocess), `openclaw.py`, `openai_compatible.py`, `ollama.py`, `anthropic.py`, `gemini.py`, `mock.py`, `detect.py` |
 | `backend/tts/`, `backend/stt/` | Voice and speech-recognition engines |
 | `backend/reminders.py` | Natural-language timers/reminders (IT/EN), daily/weekly/monthly/yearly repeats, follow-ups, `[[remind]]` tags, persistent store |
 | `backend/secretary.py`, `secretary_api.py`, `frontend/src/panel/secretary.js` | **The secretary**: morning briefing, evening recap, "leave in 15 minutes", clashes, deadlines, nudges, mail notices, focus time, "while you were away"; its endpoints; the Agenda cards. Reads, acts only on her own things |

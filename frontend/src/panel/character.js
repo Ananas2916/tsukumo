@@ -14,6 +14,8 @@ import { paletteKey, PALETTE_LABELS, swatchColor } from '../flame/palettes.js';
 import { EXTRA_LABELS, EXTRAS, OUTFIT_LABELS, parseExtras, parseOutfit, seasonalOutfit, SELECTIONS, toggleExtra } from '../flame/wardrobe.js';
 import { MIC_SETTING, SAMPLE_RATE, VoiceInput, listMicrophones } from '../mic.js';
 import { BARGE_IN_SETTING } from '../voice.js';
+import { isAdvanced, setAdvanced } from '../advanced.js';
+import { brainLinks } from './brainlinks.js';
 import { MemoryCard } from './memory.js';
 import { MusicCard } from './music.js';
 import { outfitPreview } from './wardrobe-art.js';
@@ -488,7 +490,14 @@ export class CharacterView {
       icon('star', 16),
       el('span', {}, t('Redo the introduction')),
     );
-    const moreCard = this._card('bug', t('More'), this.debug.node, replay, quit);
+    const advanced = this._switch(t('Advanced settings'), t('Work, Engines and the expert options. Off, she stays simple.'));
+    advanced.input.checked = isAdvanced();
+    advanced.input.addEventListener('change', () => {
+      setAdvanced(advanced.input.checked);
+      window.location.reload();
+    });
+    if (!isAdvanced()) this.debug.node.classList.add('hidden');
+    const moreCard = this._card('bug', t('More'), advanced.node, this.debug.node, replay, quit);
 
     // Interface language (i18n.js): every open window reloads in the new one.
     const uiLanguage = el(
@@ -511,8 +520,15 @@ export class CharacterView {
     }
     this.memory = new MemoryCard(this.app, (...args) => this._card(...args));
     this.music = new MusicCard(this.app, (...args) => this._card(...args));
+    // Simple: her brain's "Log in" on top, and none of the expert cards.
+    const links = brainLinks(this.app.toast);
+    const brainCard = this._card('bolt', t('Brain'), el('p', { class: 'hint' }, t('Log in to the free ones you like: I use them in a row and switch by myself when one runs out.')), links.node);
+    this.app.on?.('providers', () => links.paint());
+    if (!isAdvanced()) {
+      for (const node of [chatterCard, guideCard, behaviourCard, actionsCard]) node.classList.add('hidden');
+    }
     // First her (the flame and her colour), then the voice and the rest.
-    this.root.append(lookCard, voiceCard, this.memory.node, this.music.node, micCard, chatterCard, guideCard, behaviourCard, actionsCard, languageCard, moreCard);
+    this.root.append(brainCard, lookCard, voiceCard, this.memory.node, this.music.node, micCard, chatterCard, guideCard, behaviourCard, actionsCard, languageCard, moreCard);
   }
 
   /**
