@@ -7,6 +7,23 @@
 
 export const NEWS = [
   {
+    version: '3.4.0',
+    en: [
+      'Automatic brain: I use your free plans in a row and switch by myself when one runs out.',
+      'Log in from Character: Gemini, Antigravity and Codex with one button each.',
+      'A simpler look for new users; Work and Engines are in Advanced settings.',
+    ],
+    it: [
+      'Cervello automatico: uso i tuoi piani gratis in fila e cambio da sola quando uno finisce.',
+      'Accedi da Personaggio: Gemini, Antigravity e Codex con un bottone ciascuno.',
+      'Un aspetto più semplice per chi inizia; Lavoro e Motori sono nelle Impostazioni avanzate.',
+    ],
+    say: {
+      en: "I'm version {version}: now I pick the brain myself, from your free plans.",
+      it: 'Sono la {version}: adesso il cervello lo scelgo da sola, tra i tuoi piani gratis.',
+    },
+  },
+  {
     version: '3.3.2',
     en: [
       'Spotify without Premium: I pick a song and press Play in the app myself.',
