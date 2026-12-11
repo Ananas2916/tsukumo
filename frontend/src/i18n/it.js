@@ -1244,4 +1244,6 @@ export const IT = {
   "Reindeer antlers": "Corna da renna",
   "Elf hat": "Cappello da elfo",
   "Earmuffs": "Paraorecchie",
+  "Sure?": "Sicuro?",
+  "Click again to hand over the mouse and keyboard": "Clicca ancora per passarle mouse e tastiera",
 };

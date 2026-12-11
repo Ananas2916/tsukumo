@@ -227,6 +227,7 @@ export class Island {
     button.addEventListener('click', (event) => {
       event.stopPropagation();
       if (id === 'power') this._confirmPower();
+      else if (id === 'control') this._confirmControl(event);
       else if (id === 'wardrobe') this._toggleCloset();
       else this.hud.onAction(id);
     });
@@ -272,6 +273,31 @@ export class Island {
             : this.hud._captionFor(id);
     this.caption.textContent = text;
     this.caption.classList.toggle('shown', Boolean(text) && this.open && !this._drag?.moved);
+  }
+
+  /**
+   * Taking the wheel needs two real clicks: a key press on a focused button
+   * (Space while holding Ctrl to talk, Enter) or one stray click must never
+   * hand over the mouse. Giving it back takes one click.
+   */
+  _confirmControl(event) {
+    if (this.hud.control?.active) {
+      this.hud.onAction('control');
+      return;
+    }
+    if (event.detail === 0) return;
+    if (this.controlPill.classList.contains('confirm')) {
+      clearTimeout(this._controlTimer);
+      this.controlPill.classList.remove('confirm');
+      this.hud.onAction('control');
+      return;
+    }
+    this.controlPill.classList.add('confirm');
+    this.render();
+    this._controlTimer = setTimeout(() => {
+      this.controlPill.classList.remove('confirm');
+      this.render();
+    }, 3000);
   }
 
   /** Quit: the first click asks for confirmation, the second really closes. */
@@ -499,7 +525,7 @@ export class Island {
     const control = hud.control;
     this.controlPill.classList.toggle('hidden', !hud.canControl);
     this.controlPill.classList.toggle('on', Boolean(control?.active));
-    label(this.controlPill, control?.active ? t('Give it back') : t('Take control'));
+    label(this.controlPill, control?.active ? t('Give it back') : this.controlPill.classList.contains('confirm') ? t('Sure?') : t('Take control'));
     const until = hud.focusUntil;
     this.focusPill.classList.toggle('hidden', !until);
     if (until) label(this.focusPill, new Date(until * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }));

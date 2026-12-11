@@ -280,7 +280,9 @@ export class Hud {
       case 'control':
         return this.control?.active
           ? t('{name} has your mouse and keyboard: Esc or moving the mouse takes them back', { name: this.control.label })
-          : t('Let her use the mouse and keyboard for a task: Esc or moving the mouse takes them back');
+          : this.island?.controlPill?.classList.contains('confirm')
+            ? t('Click again to hand over the mouse and keyboard')
+            : t('Let her use the mouse and keyboard for a task: Esc or moving the mouse takes them back');
       case 'agent': {
         if (!llm) return t('Brain: checking');
         if (this.busy === 'thinking') return t('{name} is thinking…', { name: llm.label });
