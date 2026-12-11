@@ -1,0 +1,67 @@
+/* The festive season's snow (season.js). */
+.snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.snow-fixed {
+  position: fixed;
+  z-index: 50;
+  border-radius: 0;
+}
+
+.snow i {
+  position: absolute;
+  top: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 3px rgba(255, 255, 255, 0.6);
+  animation-name: snow-fall, snow-sway;
+  animation-timing-function: linear, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+  animation-direction: normal, alternate;
+}
+
+@keyframes snow-fall {
+  to {
+    top: calc(100% + 8px);
+  }
+}
+
+@keyframes snow-sway {
+  from {
+    transform: translateX(-6px);
+  }
+  to {
+    transform: translateX(6px);
+  }
+}
+
+/* Snow resting on the top edge: soft white lumps, slightly over the border. */
+.snow-cap {
+  position: absolute;
+  top: -3px;
+  left: 18px;
+  right: 18px;
+  height: 9px;
+  pointer-events: none;
+  z-index: 3;
+  border-radius: 6px;
+  background:
+    linear-gradient(#fff, #fff) 0 100% / 100% 4px no-repeat,
+    radial-gradient(ellipse 9px 5px at 9px 6px, #fff 98%, transparent 100%) 0 0 / 17px 9px repeat-x,
+    radial-gradient(ellipse 7px 4px at 4px 6px, #f4f6ff 98%, transparent 100%) 0 0 / 23px 9px repeat-x;
+  filter: drop-shadow(0 1px 0 rgba(180, 190, 230, 0.6));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow i {
+    animation: none;
+    top: auto;
+    bottom: 6px;
+  }
+}

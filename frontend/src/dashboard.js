@@ -37,6 +37,10 @@ import { ChatView } from './panel/chat.js';
 import { outfitPreview } from './panel/wardrobe-art.js';
 import { Welcome } from './panel/welcome.js';
 import { WorkView } from './panel/work.js';
+import { addSnow, isFestive } from './season.js';
+
+// The festive season: snow over the whole dashboard (season.js).
+if (isFestive()) addSnow(document.body, { count: 42, fixed: true });
 
 const companion = window.companion ?? null;
 translateDom();

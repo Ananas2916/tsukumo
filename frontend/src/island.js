@@ -22,6 +22,7 @@
  * draw. Text coming from agents always goes into textContent, never markup.
  */
 
+import { addSnow, isFestive } from './season.js';
 import { EXTRA_LABELS, EXTRAS, OUTFIT_LABELS, parseExtras, parseOutfit, seasonalOutfit, SELECTIONS } from './flame/wardrobe.js';
 import { LOCALE, t, tx } from './i18n.js';
 import { iconSvg } from './icons.js';
@@ -191,6 +192,7 @@ export class Island {
     this.caption = node('div', 'island-caption');
     this.box.append(top, this.card, pills);
     this.root.append(this.caption, this.box);
+    if (isFestive()) addSnow(this.box, { count: 16, cap: true });
     this.root.addEventListener('pointermove', () => this.hud.touch());
     this.root.addEventListener('pointerdown', () => this.hud.touch());
     window.addEventListener('resize', () => this.relayout());

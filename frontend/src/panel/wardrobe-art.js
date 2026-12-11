@@ -159,6 +159,20 @@ const ART = {
       <path d="M20 29v5M24 29v5M28 29v5M32 29v5M36 29v5M40 29v5M44 29v5" stroke="#26776e" stroke-width=".8"/>
       <circle cx="32" cy="9.5" r="4.4" fill="#fdfcff" stroke="${INK}" stroke-width="1.4"/>`,
   },
+  reindeer: {
+    front: `<g fill="none" stroke-linecap="round"><path d="M24 30Q20 22 16 14M20 22L12 20M18 18L22 11M40 30Q44 22 48 14M44 22L52 20M46 18L42 11" stroke="${INK}" stroke-width="3.6"/>
+      <path d="M24 30Q20 22 16 14M20 22L12 20M18 18L22 11M40 30Q44 22 48 14M44 22L52 20M46 18L42 11" stroke="#8a5a33" stroke-width="2"/></g>
+      <circle cx="32" cy="47.5" r="2.8" fill="#e0303c" stroke="${INK}" stroke-width="1.1"/><circle cx="31.2" cy="46.6" r=".8" fill="#fff"/>`,
+  },
+  elf: {
+    front: `<path d="M18.5 32.5Q20 14 31 10Q40 8 30 3Q24 1 17 6L20 8Q26 5 29 7Q37 12 45.5 32.5Z" fill="#2f9e57" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>
+      <rect x="15.5" y="29" width="33" height="7" rx="2.5" fill="#d63846" stroke="${INK}" stroke-width="1.6"/>
+      <circle cx="16.5" cy="6.5" r="3.2" fill="#ffd166" stroke="${INK}" stroke-width="1.3"/>`,
+  },
+  earmuffs: {
+    back: `<path d="M15 40C15 21 49 21 49 40" fill="none" stroke="${INK}" stroke-width="4"/><path d="M15 40C15 21 49 21 49 40" fill="none" stroke="#f7f4ef" stroke-width="2.4"/>`,
+    front: `<g stroke="${INK}" stroke-width="1.4"><ellipse cx="14.5" cy="41" rx="5" ry="7" fill="#ff9ec7"/><ellipse cx="49.5" cy="41" rx="5" ry="7" fill="#ff9ec7"/></g>`,
+  },
 };
 
 /** The decorations (EXTRAS), drawn over the face and under the outfit (a hat's brim covers the bow). */

@@ -943,6 +943,70 @@ const BUILD = {
     piece(head, baked(new THREE.SphereGeometry(0.1, 16, 12), { pos: new THREE.Vector3(0, 0.89, 0) }), 0xfdfcff, { uniforms: u });
     return { head, hat: true, top: 0.2 };
   },
+
+  reindeer() {
+    // Reindeer antlers high on the bulb, and a shiny red nose under the eyes.
+    const head = new THREE.Group();
+    const brown = 0x8a5a33;
+    const tube = (points, radius) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z))), 16, radius, 8, false);
+    const antlers = [1, -1].map((side) => {
+      const base = new THREE.Group();
+      base.position.copy(onSurface(0.3, side * 32, -0.02));
+      head.add(base);
+      const antler = new THREE.Group();
+      antler.scale.setScalar(1.35);
+      base.add(antler);
+      const s = side;
+      piece(antler, tube([[0, 0, 0], [s * 0.05, 0.1, 0], [s * 0.12, 0.2, -0.01], [s * 0.14, 0.3, -0.02]], 0.022), brown, { line: 0.007 });
+      piece(antler, tube([[s * 0.06, 0.12, 0], [s * 0.0, 0.2, 0.01], [s * -0.01, 0.26, 0.01]], 0.017), brown, { line: 0.006 });
+      piece(antler, tube([[s * 0.12, 0.2, -0.01], [s * 0.2, 0.24, -0.01], [s * 0.23, 0.3, -0.01]], 0.016), brown, { line: 0.006 });
+      return antler;
+    });
+    piece(head, baked(new THREE.SphereGeometry(0.048, 16, 12), { pos: onSurface(-0.08, 0, 0.02) }), 0xe0303c, { line: 0.007, emissive: 0x4a0a10 });
+    return {
+      head,
+      top: 0.1,
+      left: 0.6,
+      right: 0.6,
+      swing(dx, dy, t) {
+        antlers.forEach((antler, i) => {
+          antler.rotation.z = (i ? 1 : -1) * Math.sin(t * 1.6) * 0.04 + dx * 0.12;
+        });
+      },
+    };
+  },
+
+  elf(u) {
+    // A green elf hat with a red cuff, floppy at the end, with a little bell.
+    const head = new THREE.Group();
+    const droop = (v) => {
+      if (v.y > 0.66) {
+        const d = ((v.y - 0.66) / 0.42) ** 2;
+        v.x -= 0.34 * d;
+        v.y -= 0.12 * d;
+      }
+    };
+    const profile = Array.from({ length: 15 }, (_, i) => {
+      const t = i / 14;
+      return [0.37 * (1 - t) ** 1.05, 0.25 + t * 0.85];
+    });
+    piece(head, lathe(profile, droop), 0x2f9e57, { uniforms: u });
+    piece(head, lathe([[0.37, 0.2], [0.4, 0.23], [0.4, 0.29], [0.37, 0.31]]), 0xd63846, { uniforms: u });
+    piece(head, baked(new THREE.SphereGeometry(0.055, 14, 10), { pos: new THREE.Vector3(-0.34, 0.99, 0) }), 0xffd166, { uniforms: u, emissive: 0x3a2a00 });
+    return { head, hat: true, top: 0.22, left: 0.55 };
+  },
+
+  earmuffs() {
+    // Fluffy pink earmuffs on a white band, for the cold days.
+    const head = new THREE.Group();
+    const y = 0.04;
+    piece(head, baked(new THREE.TorusGeometry(0.47, 0.024, 10, 48, Math.PI), { pos: new THREE.Vector3(0, y, 0), rot: [-0.7, 0, 0] }), 0xf7f4ef, { line: 0.008 });
+    for (const side of [1, -1]) {
+      const x = side * (radiusAt(y) + 0.04);
+      piece(head, baked(new THREE.SphereGeometry(1, 18, 14).scale(0.06, 0.12, 0.12), { pos: new THREE.Vector3(x, y, 0) }), 0xff9ec7, { line: 0.01 });
+    }
+    return { head, left: 0.56, right: 0.56 };
+  },
 };
 
 /** A flat shape made thick (centred on its plane), with soft edges. */

@@ -1227,4 +1227,7 @@ export const IT = {
   "Bunny ears": "Orecchie da coniglio",
   "Cowboy hat": "Cappello da cowboy",
   "Beanie": "Berretto di lana",
+  "Reindeer antlers": "Corna da renna",
+  "Elf hat": "Cappello da elfo",
+  "Earmuffs": "Paraorecchie",
 };

@@ -40,6 +40,9 @@ export const OUTFITS = [
   'bunny',
   'cowboy',
   'beanie',
+  'reindeer',
+  'elf',
+  'earmuffs',
 ];
 
 /** The possible choices: "auto" follows the seasons, "none" nothing. */
@@ -74,6 +77,9 @@ export const OUTFIT_LABELS = {
   bunny: t('Bunny ears'),
   cowboy: t('Cowboy hat'),
   beanie: t('Beanie'),
+  reindeer: t('Reindeer antlers'),
+  elf: t('Elf hat'),
+  earmuffs: t('Earmuffs'),
 };
 
 /**
