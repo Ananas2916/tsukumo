@@ -103,6 +103,9 @@ class Hand {
     this.expires = Date.now() + this.idleMs;
     if (!this.on) {
       this.on = true;
+      // Until her first move you may still click and type (the chat, to tell her
+      // the task): only Esc takes it back. From her first move on, your mouse does too.
+      this.started = false;
       this.showFrame();
       this.timer = setInterval(() => this.watch(), WATCH_MS);
     }
@@ -127,6 +130,13 @@ class Hand {
     }
     if (this.acting || this.asking || Date.now() < this.quietUntil) return;
     let taken = desktop.keyDown(VK.ESCAPE);
+    if (!this.started) {
+      if (taken) {
+        this.stop();
+        this.onEvent({ action: 'taken' });
+      }
+      return;
+    }
     if (!taken) taken = desktop.keyDown(VK.LBUTTON) || desktop.keyDown(VK.RBUTTON) || desktop.keyDown(VK.MBUTTON);
     if (!taken && this.expected) {
       const now = desktop.cursorPosition();
@@ -189,6 +199,7 @@ class Hand {
   // ------------------------------------------------------------ one input
   /** One of the backend's inputs; throws with the reason if it can't. */
   async run(op) {
+    this.started = true;
     if (!this.on) throw new Error('no control session');
     if (!this.available) throw new Error('mouse and keyboard unavailable');
     if (this.asking) throw new Error('waiting for the user');
