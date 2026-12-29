@@ -321,7 +321,7 @@ export class Hud {
         const { agent, limit } = this.usage;
         const window = WINDOW_WORDS[limit.windowMinutes] ?? t('limit');
         const reset = resetWords(limit.resetsAt);
-        return `${agent}: ${Math.round(limit.used)}% (${window})${reset ? `, ${reset}` : ''}`;
+        return `${agent}: ${limit.estimated ? '≈' : ''}${Math.round(limit.used)}% (${window})${reset ? `, ${reset}` : ''}`;
       }
       case 'power':
         return this.island.powerPill.classList.contains('confirm') ? t('Click again to quit') : t('Quit Tsukumo');

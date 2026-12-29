@@ -376,3 +376,69 @@ def test_usage_alerts_wait_for_you_and_respect_the_switch(client, alerts):
     alerts.preferences.update({"topics": {"usage": True}, "chatter": "off"}, save=False)
     # With the chatter off the notification arrives anyway: it's work, like the battery.
     assert client.portal.call(alerts.tick, datetime.now().replace(hour=15)).startswith("usage:")
+
+
+# ---------------------------------------------------------------------------
+# From VS Code: Claude Code's own cache, and the estimate since then
+# ---------------------------------------------------------------------------
+def cache_limits(home, at, five=None, week=None):
+    def window(value):
+        used, resets = value
+        return {"utilization": round(used), "utilization_precise": used, "resets_at": datetime.fromtimestamp(resets, timezone.utc).isoformat()}
+
+    windows = {"five_hour": window(five) if five else None, "seven_day": window(week) if week else None, "limits": []}
+    (home / "home" / ".claude.json").write_text(json.dumps({"cachedUsageUtilization": {"fetchedAtMs": at * 1000, "utilization": windows}}), encoding="utf-8")
+
+
+def spend(home, *replies):
+    def at(epoch):
+        return datetime.fromtimestamp(epoch, timezone.utc)
+
+    lines = [claude_line(f"m{i}", tokens, at(when)) for i, (when, tokens) in enumerate(replies)]
+    for line in lines:
+        line["message"]["usage"]["cache_read_input_tokens"] = 0
+    write_jsonl(home / "home" / ".claude" / "projects" / "p" / "s.jsonl", lines)
+
+
+def limits_of(home, now):
+    claude = by_id(service(home, clock=lambda: now).snapshot(force=True))["claude_code"]
+    return {item["id"]: item for item in claude["limits"]}, claude
+
+
+def test_the_estimate_adds_what_you_used_since_the_reading(home):
+    now = time.time()
+    at = now - 3600
+    cache_limits(home, at, five=(10.0, now + 7200), week=(20.0, now + 86400))
+    # 1000 tokens made 10% (and 20%); 500 more since.
+    spend(home, (at - 600, 1000), (now - 600, 500))
+    limits, claude = limits_of(home, now)
+    assert limits["five_hour"]["used"] == 15 and limits["five_hour"]["estimated"]
+    assert limits["seven_day"]["used"] == 30 and claude["limitsAt"] == pytest.approx(at)
+    assert "about 15 percent" in usage.describe({"agents": [claude]}, "en")
+
+
+def test_a_new_five_hour_window_starts_at_the_first_message(home):
+    now = time.time()
+    at = now - 4 * 3600
+    cache_limits(home, at, five=(10.0, now - 3 * 3600))
+    spend(home, (at - 600, 1000), (now - 3600, 300))
+    limit = limits_of(home, now)[0]["five_hour"]
+    assert limit["used"] == 3 and limit["resetsAt"] == pytest.approx(now + 4 * 3600, abs=1)
+
+
+def test_the_estimate_never_says_used_up_and_needs_a_real_reading(home):
+    now = time.time()
+    cache_limits(home, now - 3600, five=(50.0, now + 7200), week=(1.0, now + 86400))
+    spend(home, (now - 4000, 1000), (now - 60, 90000))
+    limits = limits_of(home, now)[0]
+    assert limits["five_hour"]["used"] == usage.MAX_ESTIMATE
+    assert limits["seven_day"]["used"] == 1 and "estimated" not in limits["seven_day"]
+
+
+def test_the_newer_reading_wins(home):
+    now = time.time()
+    cache_limits(home, now - 60, week=(31.0, now + 86400))
+    path = home / "state" / usage.CLAUDE_LIMITS_FILE
+    for at, expected in ((now - 9000, 31), (now - 10, 44)):
+        path.write_text(json.dumps({"at": at, "rate_limits": {"seven_day": {"used_percentage": 44, "resets_at": now + 86400}}}), encoding="utf-8")
+        assert limits_of(home, now)[0]["seven_day"]["used"] == expected

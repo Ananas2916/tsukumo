@@ -279,7 +279,7 @@ export class AgentsWidget {
                 { class: 'w-limit', title: limit.resetsAt ? t('resets {when}', { when: whenText(limit.resetsAt) }) : '' },
                 el('small', {}, `${agent.label} · ${limitName(limit)}`),
                 el('span', { class: 'w-bar' }, el('i', { style: { width: `${Math.min(100, Math.round(limit.used))}%` }, class: limit.used >= 85 ? 'high' : '' })),
-                el('small', {}, `${Math.round(limit.used)}%`),
+                el('small', {}, `${limit.estimated ? '≈' : ''}${Math.round(limit.used)}%`),
               ),
             ),
           ),

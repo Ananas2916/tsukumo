@@ -12,6 +12,12 @@ PC: no network, no credentials.
   ``scripts/tsukumo_statusline.py`` script, connected from the panel, saves
   them in ``state/claude_limits.json``. Today's tokens are counted from the
   transcripts (``~/.claude/projects/**/*.jsonl``).
+  From VS Code the status line doesn't exist, but Claude Code keeps the last
+  limits it asked for in ``~/.claude.json`` (``cachedUsageUtilization``: only
+  that entry is used). The newer of the two readings wins.
+* Those readings can be hours old. What you used since is **estimated**
+  (``project_limits``): the tokens in the transcripts up to the reading say
+  how many make one percent, the ones after it are added on top.
 * **Antigravity** doesn't save its usage on the PC: we only know when you
   used it.
 
@@ -29,6 +35,7 @@ import os
 import re
 import threading
 import time
+from bisect import bisect_left
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +48,13 @@ CLAUDE_LIMITS_FILE = "claude_limits.json"
 
 #: Claude Code's limit windows, as the status line calls them.
 CLAUDE_WINDOWS = {"five_hour": 300, "seven_day": 10080, "seven_day_opus": 10080, "seven_day_sonnet": 10080}
+
+#: How far back the tokens are kept for the estimate: the weekly window, and a day of margin.
+METER_DAYS = 8
+#: Below this a reading is too small (and too rounded) to say how much one percent is.
+MIN_CALIBRATION = 2.0
+#: An estimate never says "used up": only Claude Code can (the auto brain rests on 100%).
+MAX_ESTIMATE = 99.0
 
 #: How long a reading stays good before reading the files again.
 CACHE_SECONDS = 15.0
@@ -233,6 +247,141 @@ def claude_limits(path: Path, now: float) -> tuple[list[dict[str, Any]], float |
     return limits, float(at) if isinstance(at, (int, float)) else None, data.get("model")
 
 
+def claude_cached_limits(path: Path) -> tuple[list[dict[str, Any]], float | None]:
+    """The limits Claude Code last asked for, from its own ``~/.claude.json``: (limits, when)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cached = data["cachedUsageUtilization"]
+        at = float(cached["fetchedAtMs"]) / 1000
+        windows = cached["utilization"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], None
+    limits = []
+    for name, minutes in CLAUDE_WINDOWS.items():
+        window = windows.get(name) if isinstance(windows, dict) else None
+        if not isinstance(window, dict):
+            continue
+        used = window.get("utilization_precise")
+        item = _limit(name, window.get("utilization") if used is None else used, _iso_epoch(window.get("resets_at")), minutes, 0.0)
+        if item:
+            limits.append(item)
+    return limits, at
+
+
+class TokenMeter:
+    """Claude's last days, reply by reply, in input-token equivalents: what a limit's percentage is made of.
+
+    A cached token weighs a tenth, a written one 1.25 or 2 (five minutes or an
+    hour), an output one 5: the proportions of the API's prices. Only the new
+    lines are read at every round.
+    """
+
+    def __init__(self, files: Callable[[], Iterable[Path]]) -> None:
+        self._files = files
+        self._offsets: dict[Path, int] = {}
+        #: message id -> (when, weight): a reply is written on several lines, the last one counts.
+        self._replies: dict[str, tuple[float, float]] = {}
+        self._times: list[float] = []
+        self._sums: list[float] = [0.0]
+
+    def refresh(self, now: float) -> None:
+        since = now - METER_DAYS * 86400
+        changed = False
+        for path in self._files():
+            try:
+                stat = path.stat()
+                offset = self._offsets.get(path, 0)
+                if stat.st_mtime < since or stat.st_size == offset:
+                    continue
+                with path.open("rb") as handle:
+                    handle.seek(offset if offset < stat.st_size else 0)
+                    offset = handle.tell()
+                    for raw in handle:
+                        if not raw.endswith(b"\n"):
+                            break
+                        offset += len(raw)
+                        if b'"usage"' in raw and b'"assistant"' in raw:
+                            changed = self._add(raw, since) or changed
+                self._offsets[path] = offset
+            except OSError as exc:
+                logger.debug("Log %s unreadable: %s", path, exc)
+        if changed:
+            self._replies = {key: reply for key, reply in self._replies.items() if reply[0] >= since}
+            ordered = sorted(self._replies.values())
+            self._times = [when for when, _ in ordered]
+            self._sums = [0.0]
+            for _, weight in ordered:
+                self._sums.append(self._sums[-1] + weight)
+
+    def _add(self, raw: bytes, since: float) -> bool:
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            return False
+        message = entry.get("message") if isinstance(entry, dict) and entry.get("type") == "assistant" else None
+        usage = message.get("usage") if isinstance(message, dict) else None
+        when = _iso_epoch(entry.get("timestamp")) if isinstance(usage, dict) else None
+        if when is None or when < since or not message.get("id"):
+            return False
+        written = _int(usage.get("cache_creation_input_tokens"))
+        detail = usage.get("cache_creation")
+        hour = min(written, _int(detail.get("ephemeral_1h_input_tokens"))) if isinstance(detail, dict) else 0
+        weight = (
+            _int(usage.get("input_tokens"))
+            + 1.25 * (written - hour)
+            + 2 * hour
+            + 0.1 * _int(usage.get("cache_read_input_tokens"))
+            + 5 * _int(usage.get("output_tokens"))
+        )
+        self._replies[str(message["id"])] = (when, weight)
+        return True
+
+    def between(self, start: float, end: float) -> float:
+        return self._sums[bisect_left(self._times, end)] - self._sums[bisect_left(self._times, start)]
+
+    def first_after(self, start: float) -> float | None:
+        index = bisect_left(self._times, start)
+        return self._times[index] if index < len(self._times) else None
+
+
+def project_limits(limits: list[dict[str, Any]], at: float, now: float, meter: TokenMeter) -> list[dict[str, Any]]:
+    """The limits read at ``at``, brought to now with the tokens used since (``estimated`` marks them)."""
+    result = []
+    for item in limits:
+        reset, minutes = item["resetsAt"], item["windowMinutes"]
+        if reset is None or not minutes:
+            result.append(item)
+            continue
+        length = minutes * 60
+        weight = meter.between(reset - length, at)
+        per_percent = weight / item["used"] if item["used"] >= MIN_CALIBRATION else 0.0
+        if per_percent <= 0:
+            result.extend(_refresh([item], now))
+            continue
+        base, start = item["used"], at
+        if reset <= now:
+            # A new window: the weekly ones follow one another, the 5-hour one opens at the first message.
+            base, start = 0.0, reset
+            if length >= 86400:
+                start = reset + (now - reset) // length * length
+            else:
+                first = meter.first_after(reset)
+                while first is not None and first + length <= now:
+                    first = meter.first_after(first + length)
+                if first is None or first > now:
+                    result.extend(_refresh([item], now))
+                    continue
+                start = first
+            reset = start + length
+        added = meter.between(start, now) / per_percent
+        if base == item["used"] and added < 0.05:
+            result.append(item)
+            continue
+        used = max(base, min(MAX_ESTIMATE, base + added))
+        result.append({**item, "used": round(used, 1), "resetsAt": reset, "estimated": True})
+    return result
+
+
 def _iso_epoch(text: Any) -> float | None:
     if not isinstance(text, str):
         return None
@@ -311,6 +460,7 @@ class UsageService:
         home = home or Path.home()
         self.state_dir = state_dir
         self.claude_root = home / ".claude" / "projects"
+        self.claude_state = home / ".claude.json"
         codex = codex_home or Path(os.environ.get("CODEX_HOME") or home / ".codex")
         self.codex_root = codex / "sessions"
         self.antigravity_root = home / ".gemini" / "antigravity"
@@ -318,6 +468,7 @@ class UsageService:
         #: Is Claude Code's status line connected (see notify.py)?
         self.linked = linked or (lambda: False)
         self._claude = DailyTally(_jsonl_under(self.claude_root, "*.jsonl"), claude_usage_of, b'"usage"')
+        self._meter = TokenMeter(_jsonl_under(self.claude_root, "*.jsonl"))
         self._codex = DailyTally(_jsonl_under(self.codex_root, "rollout-*.jsonl"), codex_usage_of, b'"token_count"')
         #: ((file, mtime), ((limits, plan), when)): the last log read isn't read again.
         self._codex_limits: tuple[tuple[str, float], tuple[tuple[list[dict[str, Any]], str | None], float]] | None = None
@@ -344,14 +495,22 @@ class UsageService:
     # ------------------------------------------------------------------
     def _claude_code(self, moment: datetime, now: float) -> dict[str, Any]:
         installed = self.claude_root.parent.is_dir()
-        limits, at, _model = claude_limits(self.state_dir / CLAUDE_LIMITS_FILE, now)
+        # Read as they were written (now=0: nothing has reset yet), then brought to now.
+        limits, at, _model = claude_limits(self.state_dir / CLAUDE_LIMITS_FILE, 0.0)
+        cached, cached_at = claude_cached_limits(self.claude_state)
+        if cached and (not limits or (cached_at or 0) > (at or 0)):
+            limits, at = cached, cached_at
+        if limits and at:
+            self._meter.refresh(now)
+            limits = project_limits(limits, at, now, self._meter)
+        else:
+            limits = _refresh(limits, now)
         linked = self.linked()
         if installed:
             self._claude.refresh(moment)
         note = None
         if not limits:
-            # The status line exists only in Claude Code in the terminal: from the VS
-            # Code extension (verified: no reading in an afternoon of use) nothing arrives.
+            # Neither the status line (it exists only in the terminal) nor Claude Code's own cache.
             note = (
                 "For the plan's limits connect the status line (below): Claude Code sends them in the terminal, with Pro or Max."
                 if not linked
@@ -584,11 +743,11 @@ def describe(snapshot: dict[str, Any] | None, lang: str, only: list[str] | None 
                 window = window_words(limit.get("windowMinutes"), lang)
                 used = round(limit["used"])
                 if it:
-                    bit = f"{used} per cento del limite {window}"
+                    bit = f"{'circa ' if limit.get('estimated') else ''}{used} per cento del limite {window}"
                     if limit.get("resetsAt"):
                         bit += f", che si azzera {when_words(limit['resetsAt'], now, lang)}"
                 else:
-                    bit = f"{used} percent of the {window} limit"
+                    bit = f"{'about ' if limit.get('estimated') else ''}{used} percent of the {window} limit"
                     if limit.get("resetsAt"):
                         bit += f", resetting {when_words(limit['resetsAt'], now, lang)}"
                 bits.append(bit)

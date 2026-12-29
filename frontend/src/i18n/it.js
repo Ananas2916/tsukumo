@@ -246,6 +246,7 @@ export const IT = {
   "Devil": "Diavolo",
   "didn't start": "non è partito",
   "Disconnect": "Scollega",
+  "≈ estimated from your tokens since the last reading ({when}).": "≈ stimato dai token usati dopo l’ultima lettura ({when}).",
   "Disconnect Claude Code's status line": "Scollega la barra di stato di Claude Code",
   "disconnected": "scollegato",
   "Disconnected.": "Scollegato.",

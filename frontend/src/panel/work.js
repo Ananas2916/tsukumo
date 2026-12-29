@@ -207,7 +207,7 @@ export class WorkView {
         { class: 'usage-limit' },
         el('span', { class: 'usage-window' }, windowLabel(limit.windowMinutes)),
         bar,
-        el('span', { class: 'usage-value' }, `${used}%`),
+        el('span', { class: 'usage-value' }, `${limit.estimated ? '≈' : ''}${used}%`),
         el('small', { class: 'usage-reset' }, resetText(limit.resetsAt)),
       );
     });
@@ -217,8 +217,11 @@ export class WorkView {
       : today
         ? el('p', { class: 'usage-today' }, t("You haven't used it today yet."))
         : null;
+    const estimated = (agent.limits ?? []).some((limit) => limit.estimated)
+      ? el('p', { class: 'hint' }, t('≈ estimated from your tokens since the last reading ({when}).', { when: new Date(agent.limitsAt * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }))
+      : null;
     const note = agent.note ? el('p', { class: 'hint' }, agent.note) : null;
-    return el('div', { class: 'usage-agent' }, head, ...limits, todayLine, note, agent.link ? this._linkRow(agent) : null);
+    return el('div', { class: 'usage-agent' }, head, ...limits, estimated, todayLine, note, agent.link ? this._linkRow(agent) : null);
   }
 
   /** Claude Code: the limits come only from its status line, which is connected from here. */
