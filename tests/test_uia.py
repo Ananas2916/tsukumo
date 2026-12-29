@@ -59,3 +59,10 @@ def test_match_by_quoted_name(description, expected):
 
 def test_an_apostrophe_is_not_a_quote():
     assert match("l'AND a 2 ingressi", [Element("AND", "Button", 0, 0, 10, 10)]) is None
+
+
+def test_a_landmark_isnt_the_thing_meant():
+    tree = [Element("Filtra", "Button", 0, 0, 10, 10), Element("Save", "Button", 20, 0, 10, 10)]
+    assert match('the empty search box to the left of the "Filtra" button', tree) is None
+    assert match('la casella accanto a «Filtra»', tree) is None
+    assert match('the "Save" button to the right of "Filtra"', tree) == tree[1]

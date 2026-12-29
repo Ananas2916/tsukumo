@@ -20,6 +20,7 @@ from backend.control import (
 from backend.eye import Box
 from backend.guide import Glance
 from backend.pipeline import Companion
+from backend.uia import Element
 from helpers import Scripted
 from test_guide import FakeEye, Recorder, message, shot
 
@@ -125,6 +126,24 @@ class FakeApprovals:
         return self.answer
 
 
+class FakeUnder:
+    """uia.PointReader without Windows: names by rectangle (x, y, width, height)."""
+
+    def __init__(self):
+        self.names = {}
+        self.on = False
+
+    def open(self):
+        self.on = True
+
+    def close(self):
+        self.on = False
+
+    async def name(self, x, y):
+        assert self.on
+        return next((name for (left, top, width, height), name in self.names.items() if left <= x < left + width and top <= y < top + height), "")
+
+
 class Rig:
     def __init__(self, tmp_path, boxes=None, answer="allow", hand_ok=True):
         self.folder = tmp_path / "tsukumo"
@@ -147,6 +166,7 @@ class Rig:
             elements=self.elements,
             clock=lambda: self.now,
             settle=0,
+            under=FakeUnder(),
         )
 
     async def broadcast(self, message):
@@ -363,3 +383,137 @@ def test_a_task_looks_acts_and_looks_again(tmp_path):
     companion.llm = Scripted(["Fatto, Spotify è aperto. [[finished]]"])
     asyncio.run(companion.chat(captures[-1][0], Recorder(), files=[str(rig.path)], screen=True, glance=message(rig.path), again=True))
     assert len(captures) == 2 and rig.control.active
+
+
+def test_coordinates_need_no_new_screenshot_but_the_buttons_name_still_counts(tmp_path):
+    rig = Rig(tmp_path, answer="deny")
+    shots = []
+    glance = rig.control.glance
+
+    async def counted():
+        shots.append(1)
+        return await glance()
+
+    # The 1280x720 look is the 2560x1440 display at x=1920.
+    rig.control.under.names = {(2100, 80, 100, 40): "Elimina tutto", (2100, 200, 100, 40): "Password"}
+    rig.control.glance = counted
+
+    async def run():
+        await rig.control.start("codex", "Codex")
+        await rig.control.look("codex")
+        assert await rig.control.act(make_action("click", point=(600, 600)), "codex")
+        with pytest.raises(ControlError, match="refused"):
+            await rig.control.act(make_action("click", point=(115, 50)), "codex")
+        await rig.control.act(make_action("click", point=(115, 110)), "codex")
+        with pytest.raises(ControlError, match="refused"):
+            await rig.control.act(make_action("type", text="correct horse"), "codex")
+
+    asyncio.run(run())
+    assert len(shots) == 1
+    assert [description for _, description, _, _ in rig.approvals.asked] == ["Click «Elimina tutto»", "Type «correct horse»"]
+    assert [(op["op"], op["x"]) for op in rig.ops] == [("click", 1920 + 1200), ("click", 1920 + 230)]
+
+
+def test_a_vague_description_doesnt_hide_a_risky_button(tmp_path):
+    rig = Rig(tmp_path, boxes={"the red button": Box(100, 50, 120, 60)}, answer="deny")
+    rig.control.under.names = {(2100, 80, 100, 60): "Delete account"}
+
+    async def run():
+        await rig.control.start("you")
+        with pytest.raises(ControlError, match="refused"):
+            await rig.control.act(make_action("click", target="the red button"), "you")
+        await rig.control.stop()
+
+    asyncio.run(run())
+    assert rig.ops == [] and not rig.control.under.on
+
+
+def test_coordinates_on_a_stuck_program_ask_you(tmp_path):
+    rig = Rig(tmp_path, answer="deny")
+
+    async def stuck(x, y):
+        return None
+
+    rig.control.under.name = stuck
+
+    async def run():
+        await rig.control.start("codex", "Codex")
+        await rig.control.look("codex")
+        with pytest.raises(ControlError, match="refused"):
+            await rig.control.act(make_action("click", point=(10, 10)), "codex")
+        await rig.control.act(make_action("click", target="the search box"), "codex")
+
+    asyncio.run(run())
+    assert len(rig.ops) == 1
+
+
+def test_her_brain_picks_from_the_numbered_list(tmp_path):
+    rig = Rig(tmp_path, boxes={}, answer="deny")
+    rig.eye.client = lambda: None
+
+    async def elements(hwnd, window):
+        return [
+            Element("Orders", "Pane", 2000, 100, 1200, 900),
+            Element("Delete all", "Button", 2400, 120, 100, 40),
+            Element("Filter", "Button", 2200, 120, 100, 40),
+            Element("", "Edit", 2020, 120, 100, 40),
+        ]
+
+    rig.control.elements = elements
+
+    async def run():
+        control = rig.control
+        await control.start("you", task="filter")
+        seen = await rig.glance()
+        control.note_seen(seen)
+        await control.read_screen()
+        [note] = control.notes(seen)
+        assert '#1 Edit "" (no name; 6% across, 4% down the window)' in note and '#2 Button "Filter"' in note and "Pane" not in note
+        assert await control.act(make_action("click", target="#1"), "you") == "Click «the Edit field»"
+        assert await control.act(make_action("click", target="#2 Filter"), "you") == 'Click «"Filter"»'
+        with pytest.raises(ControlError, match="refused"):
+            await control.act(make_action("click", target="#3"), "you")
+        with pytest.raises(ControlError, match="isn't in the list"):
+            await control.act(make_action("click", target="#9"), "you")
+        # No eye, but there's a list: the brain gets another try instead of giving up.
+        with pytest.raises(ControlError, match="#number"):
+            await control.act(make_action("click", target="the box on the left"), "you")
+
+    asyncio.run(run())
+    assert [(op["x"], op["y"]) for op in rig.ops] == [(2070, 140), (2250, 140)]
+
+
+def test_an_empty_field_isnt_emptying_something(tmp_path):
+    control = Rig(tmp_path).control
+    assert not control.risky(make_action("click", target="the empty search text box"))
+    assert control.risky(make_action("click", target="Empty the recycle bin"))
+
+
+def test_a_reply_that_forgets_the_tags_is_asked_again_a_question_isnt(tmp_path):
+    rig = Rig(tmp_path)
+
+    async def run():
+        control = rig.control
+        await control.start("you", task="pick December")
+        nothing = parse_tags([])[0]
+        assert not await control.run(nothing, said="Which month?")
+        assert await control.run(nothing, said="I pick December.")
+        assert "NOTHING HAPPENED" in control.notes(None)[0]
+        assert await control.run(nothing, said="I pick December.")
+        assert not await control.run(nothing, said="I pick December.")  # it doesn't get it: over to you
+        assert await control.run(parse_tags(["[[key: enter]]"])[0], said="")
+        assert await control.run(nothing, said="Going on.")
+
+    asyncio.run(run())
+
+
+def test_the_last_actions_run_even_with_finished_beside_them(tmp_path):
+    rig = Rig(tmp_path)
+
+    async def run():
+        await rig.control.start("you", task="save")
+        assert await rig.control.run(parse_tags(["[[key: enter]]", "[[finished]]"])[0], said="Saved.")
+        assert not await rig.control.run(parse_tags(["[[finished]]"])[0], said="All done.")
+
+    asyncio.run(run())
+    assert rig.ops == [{"op": "key", "keys": ["enter"]}]

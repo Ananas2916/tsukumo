@@ -181,6 +181,7 @@ class Hand {
         this.frames.push(win);
       }
     }
+    this.keepOnTop();
   }
 
   hideFrame() {
@@ -192,8 +193,9 @@ class Hand {
     return this.frames.filter(alive);
   }
 
+  /** Above the other "always on top" windows too: asking Electron again for what it already is does nothing. */
   keepOnTop() {
-    for (const win of this.windows()) win.setAlwaysOnTop(true, 'screen-saver');
+    for (const win of this.windows()) desktop.keepOnTop(desktop.handleOf(win));
   }
 
   // ------------------------------------------------------------ one input

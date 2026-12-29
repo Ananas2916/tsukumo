@@ -88,7 +88,8 @@ async function glance(own, hide, folder) {
     width: Math.round(display.size.width * display.scaleFactor),
     height: Math.round(display.size.height * display.scaleFactor),
   };
-  const hidden = hide.filter((win) => alive(win) && win.isVisible());
+  // Those already protected (the control frame, the arrow) stay so: they're never to be seen in a screen share.
+  const hidden = hide.filter((win) => alive(win) && win.isVisible() && !win.isContentProtected());
   for (const win of hidden) win.setContentProtection(true);
   let sources;
   try {

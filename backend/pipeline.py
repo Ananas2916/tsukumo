@@ -504,6 +504,7 @@ class Companion:
                 except Exception as exc:  # the music must never stop a turn
                     logger.warning("Music context unavailable: %s", exc)
             if driving:
+                await control.read_screen()
                 notes.extend(control.notes(seen))
             elif self.guide is not None and not hidden and brain is None and not silent and not blind:
                 notes.extend(self.guide.notes(seen))
@@ -634,7 +635,7 @@ class Companion:
 
         if plan is not None and control is not None:
             # Her hands: the actions, then a fresh look and the next step, until [[finished]].
-            if await control.run(plan) and self.screen_capture is not None and control.drives(remote):
+            if await control.run(plan, said=full_reply) and self.screen_capture is not None and control.drives(remote):
                 if not await self.screen_capture(control.continue_prompt(), guide=True, again=True):
                     await control.stop("stopped")
             return reply

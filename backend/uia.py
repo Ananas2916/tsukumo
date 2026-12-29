@@ -19,6 +19,7 @@ import logging
 import re
 import subprocess
 import sys
+import threading
 import unicodedata
 from dataclasses import dataclass
 from typing import Any
@@ -28,27 +29,46 @@ logger = logging.getLogger(__name__)
 #: A browser page can hold thousands of elements: past these, the eye does the rest.
 MAX_ELEMENTS = 600
 TIMEOUT = 6.0
+#: Taller than this it's a pane or a page, not the button under the cursor (physical pixels).
+NAMED_MAX_HEIGHT = 200
 
-# Only what's on screen and has a name. The window's own rectangle comes back
+# Before anything else, in both scripts: physical pixels (otherwise Windows mixes
+# two scales in the same window), and the providers that describe the classic
+# controls (Win32, WinForms): without them a text box or a list is a nameless pane.
+_SETUP = r"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+Add-Type 'using System.Runtime.InteropServices; public class TsukumoDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+[void][TsukumoDpi]::SetProcessDPIAware()
+$providers = [System.Reflection.Assembly]::LoadWithPartialName('UIAutomationClientsideProviders')
+# Twice on purpose: in PowerShell .NET's first attempt always fails (it looks for the program's own assembly).
+foreach ($attempt in 1, 2) {
+  try { [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName()); break } catch {}
+}
+"""
+
+# Only what's on screen and has a name (or is a field: many have none). The window's own rectangle comes back
 # too: PowerShell may not be DPI-aware, and comparing it with the real one
 # (in physical pixels, from Electron) converts every rectangle.
-_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+_SCRIPT = _SETUP + r"""
 $A = [System.Windows.Automation.AutomationElement]
 $root = $A::FromHandle([IntPtr]::new(__HWND__))
 $r = $root.Current.BoundingRectangle
 $visible = New-Object System.Windows.Automation.PropertyCondition($A::IsOffscreenProperty, $false)
 $unnamed = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, '')
-$cond = New-Object System.Windows.Automation.AndCondition($visible, (New-Object System.Windows.Automation.NotCondition($unnamed)))
+$named = New-Object System.Windows.Automation.NotCondition($unnamed)
+$edit = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+$combo = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+$cond = New-Object System.Windows.Automation.AndCondition($visible, (New-Object System.Windows.Automation.OrCondition($named, $edit, $combo)))
 $out = New-Object System.Collections.Generic.List[object]
 foreach ($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
   if ($out.Count -ge __MAX__) { break }
   try {
     $c = $e.Current; $b = $c.BoundingRectangle
     if ($b.IsEmpty -or $b.Width -lt 2 -or $b.Height -lt 2) { continue }
-    $n = $c.Name; if ($n.Length -gt 120) { $n = $n.Substring(0, 120) }
+    $n = [string]$c.Name; if ($n.Length -gt 120) { $n = $n.Substring(0, 120) }
     $out.Add(@{ n = $n; t = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height })
   } catch {}
 }
@@ -126,6 +146,80 @@ def parse(raw: str, window: dict[str, Any]) -> list[Element]:
     return found
 
 
+# What's under a point: asked before every click of hers, so the process stays
+# up (starting PowerShell takes a second, the question a few milliseconds). An
+# icon or a label inside a button often has no name: the parents are asked too.
+_POINT_SCRIPT = _SETUP + r"""
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $name = ''
+  try {
+    $x, $y = $line.Split(' ')
+    $e = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point([double]$x, [double]$y)))
+    for ($up = 0; $up -lt 4 -and $null -ne $e; $up++) {
+      $c = $e.Current
+      if ($c.BoundingRectangle.Height -gt __HEIGHT__) { break }
+      if ($c.Name) { $name = $c.Name; break }
+      $e = $walker.GetParent($e)
+    }
+  } catch {}
+  if ($name.Length -gt 120) { $name = $name.Substring(0, 120) }
+  [Console]::Out.WriteLine((@{ n = $name } | ConvertTo-Json -Compress))
+}
+"""
+POINT_TIMEOUT = 3.0
+
+
+class PointReader:
+    """The name of whatever is under a point (physical pixels); open only while someone has the wheel."""
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[bytes] | None = None
+        self._lock = threading.Lock()
+
+    def open(self) -> None:
+        if sys.platform != "win32" or (self._process is not None and self._process.poll() is None):
+            return
+        script = _POINT_SCRIPT.replace("__HEIGHT__", str(NAMED_MAX_HEIGHT))
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        try:
+            self._process = subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as exc:
+            logger.debug("Point reader: %s", exc)
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is not None and process.poll() is None:
+            process.kill()
+
+    async def name(self, x: int, y: int) -> str | None:
+        """"" if the program doesn't say; None if it didn't answer in time."""
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(self._ask, x, y), POINT_TIMEOUT)
+        except (asyncio.TimeoutError, OSError, ValueError) as exc:
+            logger.debug("Point reader: %s", exc)
+            # A late answer would be taken for the next question's: start over.
+            self.close()
+            return None
+
+    def _ask(self, x: int, y: int) -> str:
+        with self._lock:
+            self.open()
+            process = self._process
+            if process is None or process.stdin is None or process.stdout is None:
+                return ""
+            process.stdin.write(f"{int(x)} {int(y)}\n".encode("ascii"))
+            process.stdin.flush()
+            line = process.stdout.readline().decode("utf-8", "replace").lstrip("\ufeff")
+            return str(json.loads(line).get("n") or "").strip() if line.strip() else ""
+
+
 async def elements(hwnd: int | None, window: dict[str, Any] | None) -> list[Element]:
     """The named, visible elements of a window; empty where Windows can't say (or off Windows)."""
     if not hwnd or not window or sys.platform != "win32":
@@ -162,13 +256,22 @@ def _norm(text: str) -> str:
     return " ".join(text.casefold().split()).strip(" .:;,-")
 
 
+#: `the box to the left of "Filter"`: the quoted name is only a landmark, not the thing meant.
+_LANDMARK = re.compile(
+    r"\b(?:left|right|next|above|below|under|beneath|beside|near|before|after|between|"
+    r"sinistra|destra|accanto|sopra|sotto|vicino|fianco|prima|dopo)\b[^\"“”«»]{0,25}$",
+    re.IGNORECASE,
+)
+
+
 def match(description: str, found: list[Element]) -> Element | None:
     """The element the description names by its text, in quotes; None if unsure.
 
     Only exact names or names starting with the quoted text count: anything
     vaguer goes to the eye, which sees the screenshot.
     """
-    quoted = [_norm(text) for text in _QUOTED.findall(description or "")]
+    description = description or ""
+    quoted = [_norm(found.group(1)) for found in _QUOTED.finditer(description) if not _LANDMARK.search(description[: found.start()])]
     quoted = [text for text in quoted if text]
     if not quoted or not found:
         return None
