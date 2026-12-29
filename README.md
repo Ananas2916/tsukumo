@@ -440,8 +440,9 @@ first thing you see.
   where* turns it off), and here she only points.
   The brain says *what* to show; buttons, menus and fields that Windows can
   describe are found exactly from its accessibility tree, everything else
-  (a circuit's pins, a canvas, a game) by the *eye*: any cloud or local model
-  that sees images, chosen in the same card.
+  (a circuit's pins, a canvas, a game) by the brain itself if it's Claude Code,
+  Codex or Antigravity, which see the screenshot anyway. Other brains use the
+  *eye*: any cloud or local model that sees images, chosen in the same card.
 - **Take control, on your command.** Say "take control and open the last
   invoice in Downloads" (or press *Take control* in the island) and she uses
   the mouse and the keyboard herself: she looks, acts a few steps, looks again,
@@ -449,13 +450,17 @@ first thing you see.
   phone); a coloured frame runs round the screen while she has it, and **Esc,
   moving the mouse or "stop" takes it back at once**. Steps that can't be
   undone (send, delete, buy, close without saving, a password field) wait for
-  your Allow in the island. Your agents can ask for it too (MCP `take_control`):
-  you allow or deny it in the island.
+  your Allow in the island: before every click she asks Windows what's under the
+  cursor, so a "Delete" is a "Delete" however the brain called it. Your agents
+  can ask for control too (MCP `take_control`): you allow or deny it in the
+  island. Expect 10-15 seconds per step with an agent as the brain.
 - **Agent notifications.** One click adds `Stop`/`Notification` hooks to
   `~/.claude/settings.json` and a `notify` line to `~/.codex/config.toml`,
   backing up both files first.
 - **Usage limits.** Codex limits come from its session logs. Claude Code limits
-  come from a status-line script (Pro/Max, terminal only). Antigravity doesn't
+  come from a status-line script (Pro/Max, in the terminal) or, from VS Code,
+  from the last reading Claude Code keeps on disk; what you used since is
+  estimated from its logs and marked "≈". Antigravity doesn't
   write its limits to disk. She warns you at 80% and 95%. Ask her "how much
   Claude usage is left?".
 - **More agents, and their permissions.** Gemini CLI (`~/.gemini/settings.json`)

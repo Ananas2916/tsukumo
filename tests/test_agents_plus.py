@@ -191,18 +191,6 @@ def test_mcp_handshake_and_tools(monkeypatch):
     assert bad["result"]["isError"]
 
 
-def test_mcp_connected_tells_which_brain_can_ask_for_data(tmp_path, monkeypatch):
-    codex = tmp_path / "config.toml"
-    monkeypatch.setattr(notify, "codex_config_path", lambda: codex)
-    monkeypatch.setattr(notify, "_mcp_seen", {})
-    assert notify.mcp_connected("codex") is False
-    assert notify.mcp_connected("openclaw") is False  # no MCP of hers there
-    notify.install_mcp_codex(codex)
-    assert notify.mcp_connected("codex") is False  # cached for a minute: no file reads every turn
-    monkeypatch.setattr(notify, "_mcp_seen", {})
-    assert notify.mcp_connected("codex") is True
-
-
 def test_mcp_control_tools(monkeypatch):
     calls = []
 

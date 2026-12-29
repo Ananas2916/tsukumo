@@ -7,6 +7,23 @@
 
 export const NEWS = [
   {
+    version: '3.5.0',
+    en: [
+      'Take control: hand me the mouse and keyboard and I do the task. Esc or your mouse takes them back.',
+      'I ask before sending, deleting or buying anything.',
+      "Claude Code's limits now show from VS Code too.",
+    ],
+    it: [
+      'Prendi il comando: mi dai mouse e tastiera e il compito lo faccio io. Con Esc o muovendo il mouse li riprendi.',
+      'Prima di inviare, eliminare o comprare qualcosa ti chiedo.',
+      'I limiti di Claude Code ora si vedono anche da VS Code.',
+    ],
+    say: {
+      en: "I'm version {version}: say \"take control\" and I'll use the computer for you.",
+      it: 'Sono la {version}: di\' "prendi il comando" e il computer lo uso io per te.',
+    },
+  },
+  {
     version: '3.4.1',
     en: [
       'Christmas edition: snow falls on my island and in the dashboard until 6 January.',
