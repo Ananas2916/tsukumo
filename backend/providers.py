@@ -108,6 +108,8 @@ class ProviderSpec:
     docs: str = ""
     #: What the brain can do by itself (CAPABILITIES); empty = from AGENT_CAPABILITIES.
     capabilities: tuple[str, ...] = ()
+    #: It sees the screenshot it's given and can say where things are on it: no eye needed (guide.AIM_RULE).
+    aims: bool = False
 
     @property
     def abilities(self) -> tuple[str, ...]:

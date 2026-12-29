@@ -517,3 +517,27 @@ def test_the_last_actions_run_even_with_finished_beside_them(tmp_path):
 
     asyncio.run(run())
     assert rig.ops == [{"op": "key", "keys": ["enter"]}]
+
+
+def test_a_brain_that_sees_needs_no_eye(tmp_path):
+    rig = Rig(tmp_path, boxes={}, answer="deny")
+    rig.eye.client = lambda: None
+    tag = "[[click: the AND gate icon @ 100 50]]"
+
+    async def run():
+        control = rig.control
+        await control.start("you", task="an AND")
+        control.note_seen(await rig.glance())
+        with pytest.raises(ControlError, match="no eye"):  # a brain that can't aim: its numbers mean nothing
+            await control.act(parse_tags([tag])[0].actions[0], "you")
+        control.aims = lambda: True
+        assert "thousandths" in control.notes(await rig.glance())[0]
+        assert await control.act(parse_tags([tag])[0].actions[0], "you") == "Click «the AND gate icon»"
+        await control.act(parse_tags(["[[drag: the AND @ 100 50 -> the sheet @ 500, 500]]"])[0].actions[0], "you")
+        with pytest.raises(ControlError, match="refused"):
+            await control.act(make_action("click", target="the Delete icon @ 100 50"), "you")
+
+    asyncio.run(run())
+    # Thousandths of the 2560x1440 display at x=1920.
+    assert rig.ops[0] == {"op": "click", "x": 2176, "y": 72, "button": "left", "count": 1}
+    assert rig.ops[1] == {"op": "drag", "x": 2176, "y": 72, "x2": 3200, "y2": 720}

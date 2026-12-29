@@ -110,6 +110,7 @@ LLM_REGISTRY.register(
 LLM_REGISTRY.register(
     ProviderSpec(
         id="claude_code",
+        aims=True,
         label="Claude Code",
         kind="llm",
         category="agent",
@@ -173,6 +174,7 @@ LLM_REGISTRY.register(
 LLM_REGISTRY.register(
     ProviderSpec(
         id="codex",
+        aims=True,
         label="Codex",
         kind="llm",
         category="agent",
@@ -219,6 +221,7 @@ LLM_REGISTRY.register(
 LLM_REGISTRY.register(
     ProviderSpec(
         id="antigravity",
+        aims=True,
         label="Antigravity",
         kind="llm",
         category="agent",

@@ -7,7 +7,7 @@ from PIL import Image
 
 from backend.config import Settings
 from backend.eye import Box
-from backend.guide import FOLLOW_UP_S, IDLE_S, LOOK_RULE, Glance, Guide, Step, parse_steps
+from backend.guide import FOLLOW_UP_S, IDLE_S, LOOK_RULE, Glance, Guide, Step, parse_steps, split_aim
 from backend.pipeline import Companion
 from backend.uia import Element
 
@@ -422,3 +422,39 @@ def test_done_is_answered_without_the_brain(tmp_path):
 
     asyncio.run(run())
     assert companion.llm.messages is None and emit.of("reply")[0]["text"] == "Passo 2 di 2."
+
+
+# ---------------------------------------------------------------------------
+# A brain that sees points by itself
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "text, description, aim",
+    [
+        ("the AND icon @ 106.8, 88", "the AND icon", (106.8, 88.0)),
+        ("the AND icon @ 106.8 88", "the AND icon", (106.8, 88.0)),
+        ("the AND icon @ (x=106, y=88.5)", "the AND icon", (106.0, 88.5)),
+        ("off the scale @ 1700, 88", "off the scale", None),
+        ("write to a@b.it", "write to a@b.it", None),
+    ],
+)
+def test_split_aim(text, description, aim):
+    assert split_aim(text) == (description, aim)
+
+
+def test_an_aimed_spot_follows_its_window(tmp_path):
+    folder = tmp_path / "tsukumo"
+    path = shot(folder)
+    before = Glance.from_message(message(path), 1.0, folder)
+    # The middle of a 2560x1440 display at x=1920.
+    assert before.aimed((500, 500)) == {"x": 3200 - 12, "y": 720 - 12, "width": 24, "height": 24}
+    moved = {**message(path)["window"], "x": 2100, "y": 150}
+    after = Glance.from_message(message(path, window=moved), 2.0, folder)
+    assert before.aimed((500, 500), after)["x"] == 3300 - 12 and before.aimed((500, 500), after)["y"] == 770 - 12
+
+
+def test_only_brains_that_see_are_asked_for_positions(monkeypatch):
+    from backend import server
+
+    for brain, aims in (("antigravity", True), ("claude_code", True), ("openclaw", False), ("ollama", False)):
+        monkeypatch.setattr(type(server.SETTINGS), "selected", lambda self, kind, brain=brain: brain)
+        assert server.GUIDE.aims() is aims and server.CONTROL.aims() is aims

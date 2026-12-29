@@ -44,7 +44,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import uia
-from .guide import Glance, find_spot
+from .guide import AIM_RULE, Glance, find_spot, split_aim
 
 logger = logging.getLogger(__name__)
 
@@ -387,7 +387,8 @@ DIRECTIVE = (
     "[[right: ...]] (right-click), [[type: the exact text]] (into the field that has the focus, so click it first), "
     "[[key: ctrl+s]] (one key with modifiers: enter, tab, esc, alt+tab, ctrl+l...), [[scroll: down 3 | over what]], "
     "[[drag: from what -> to what]], [[wait: 2]] (seconds). At most {limit} actions per reply; after them you get a new "
-    "screenshot and decide again, so keep each reply to what you can see now. When the task is done, or can't be done, "
+    "screenshot and decide again, so keep each reply to what you can see now: if a click may open something (a menu, an icon with choices, a dialog), "
+    "stop after it and look; if a step didn't do what you expected, don't repeat it the same way: do one action and look. When the task is done, or can't be done, "
     "write [[finished]] and say so in a short sentence. Add | confirm at the end of any tag whose effect can't be undone "
     "(sending, deleting, buying, publishing, closing without saving): the user approves it first. Never type passwords "
     "or card numbers you invented; if a login is needed, ask the user. Say in one short sentence what you're doing; don't "
@@ -440,6 +441,7 @@ class Control:
         settle: float = SETTLE_S,
         name: str = "Tsukumo",
         under: Any = None,
+        aims: Callable[[], bool] = lambda: False,
     ) -> None:
         self.broadcast = broadcast
         self.hand = hand
@@ -452,6 +454,10 @@ class Control:
         self.elements = elements
         #: The name of what's under a point (uia.PointReader), open only during a session.
         self.under = under or uia.PointReader()
+        #: Does her brain say by itself where things are on the screenshot (ProviderSpec.aims)?
+        self.aims = aims
+        #: The screenshot her brain looked at last: its positions are on that one.
+        self._seen: Glance | None = None
         self.clock = clock
         self.settle = settle
         self.name = name
@@ -514,6 +520,7 @@ class Control:
         self.session = None
         self._look = None
         self._listed = []
+        self._seen = None
         self.under.close()
         if self._watchdog is not None and self._watchdog is not asyncio.current_task():
             self._watchdog.cancel()
@@ -600,11 +607,16 @@ class Control:
             note += " (No screenshot this time: the screen couldn't be captured. Say so and write [[finished]].)"
         if self._listed:
             note += LISTED.format(items="\n".join(self._line(n, element, seen) for n, element in enumerate(self._listed, 1)))
+        if self.aims() and seen is not None:
+            note += AIM_RULE.format(example="[[click: the AND gate icon @ 106.8 88]]")
+            if self._listed:
+                note += " Things you have a #number for don't need it."
         if session.done:
             note += " Done so far: " + "; ".join(session.done[-12:]) + "."
         return [note]
 
     def note_seen(self, seen: Glance | None) -> None:
+        self._seen = seen
         if seen is not None:
             self._remember(seen)
 
@@ -760,9 +772,17 @@ class Control:
                 # Coordinates belong to the last look: a new screenshot (a second or two) would add nothing.
                 # So do the numbers of the list.
                 item, item_to = (self._numbered(action.target), self._numbered(action.to)) if source == "you" else (None, None)
-                described = (action.point is None and item is None) or (action.kind == "drag" and action.point_to is None and item_to is None)
+                # And where her brain itself saw the thing, on the screenshot it was given.
+                (target, aim), (target_to, aim_to) = split_aim(action.target), split_aim(action.to)
+                action = replace(action, target=target, to=target_to)
+                sees = source == "you" and self._seen is not None and self.aims()
+                aimed = self._seen.aimed(aim) if sees and aim and not item else None
+                aimed_to = self._seen.aimed(aim_to) if sees and aim_to and not item_to else None
+                described = (action.point is None and not item and not aimed) or (
+                    action.kind == "drag" and action.point_to is None and not item_to and not aimed_to
+                )
                 glance = await self._screen(fresh) if described else None
-                spot = item.rect() if item else await self._spot(action.target, action.point, glance)
+                spot = item.rect() if item else aimed or await self._spot(action.target, action.point, glance)
                 if item:
                     action = replace(action, target=f'"{item.name}"' if item.name else f"the {item.kind} field")
                 if spot is None and self._listed and _NUMBER.match(action.target):
@@ -774,7 +794,7 @@ class Control:
                 if spot is None:
                     raise ControlError(f"«{action.target or action.point}» isn't on the screen")
                 if action.kind == "drag":
-                    to = item_to.rect() if item_to else await self._spot(action.to, action.point_to, glance)
+                    to = item_to.rect() if item_to else aimed_to or await self._spot(action.to, action.point_to, glance)
                     if item_to:
                         action = replace(action, to=f'"{item_to.name}"')
                     if to is None:

@@ -97,6 +97,26 @@ LOOK_RULE = (
 )
 
 
+#: Half the side of the box drawn round a spot the brain pointed at (physical pixels).
+AIM_REACH = 12
+#: Thousandths, not pixels: agents shrink the image before looking, and their pixels aren't ours.
+AIM_RULE = (
+    " You see the screenshot, so also say exactly where the thing is: end the description with @ and the centre's position "
+    "in thousandths of the screenshot's width and height, x from the left then y from the top, decimals allowed: "
+    "{example}. Look closely: icons are small and close together. Only for what's visible now."
+)
+_AIM = re.compile(r"\s*@\s*\(?\s*(?:x\s*[=:]?\s*)?(\d{1,4}(?:\.\d+)?)\s*[,; ]\s*(?:y\s*[=:]?\s*)?(\d{1,4}(?:\.\d+)?)\s*\)?\s*$", re.IGNORECASE)
+
+
+def split_aim(description: str) -> tuple[str, tuple[float, float] | None]:
+    """"the AND icon @ 106.8, 88" -> ("the AND icon", (106.8, 88.0)); None if there's no usable position."""
+    found = _AIM.search(description or "")
+    if not found:
+        return description, None
+    x, y = float(found.group(1)), float(found.group(2))
+    return description[: found.start()].strip(), ((x, y) if x <= 1000 and y <= 1000 else None)
+
+
 @dataclass(frozen=True)
 class Step:
     #: ``point`` (a spot) or ``wire`` (from one spot to another).
@@ -203,6 +223,16 @@ class Glance:
         x, y = self.display["x"] + left * sx, self.display["y"] + top * sy
         return {"x": round(x), "y": round(y), "width": max(1, round((right - left) * sx)), "height": max(1, round((bottom - top) * sy))}
 
+    def aimed(self, aim: tuple[float, float], now: Glance | None = None) -> dict[str, int]:
+        """A spot in thousandths of this screenshot -> a small box on the screen; if its window moved since, it moved along."""
+        x = self.display["x"] + aim[0] / 1000 * self.display["width"]
+        y = self.display["y"] + aim[1] / 1000 * self.display["height"]
+        before, after = self.window, now.window if now is not None else None
+        if before and after and before.get("hwnd") and before["hwnd"] == after.get("hwnd"):
+            x += after["x"] - before["x"]
+            y += after["y"] - before["y"]
+        return {"x": round(x) - AIM_REACH, "y": round(y) - AIM_REACH, "width": 2 * AIM_REACH, "height": 2 * AIM_REACH}
+
 
 # ---------------------------------------------------------------------------
 # What she says
@@ -247,6 +277,7 @@ class Guide:
         language: Callable[[], str] = lambda: "en",
         enabled: Callable[[], bool] = lambda: True,
         can_glance: Callable[[], bool] = lambda: True,
+        aims: Callable[[], bool] = lambda: False,
         elements: Callable[[int | None, dict[str, Any] | None], Awaitable[list[uia.Element]]] = uia.elements,
         clock: Callable[[], float] = time.time,
         settle: float = SETTLE_S,
@@ -259,6 +290,10 @@ class Guide:
         self.language = language
         self.enabled = enabled
         self.can_glance = can_glance
+        #: Does the brain say by itself where things are on the screenshot (ProviderSpec.aims)?
+        self.aims = aims
+        #: The screenshot the brain looked at: its positions are on that one.
+        self._seen: Glance | None = None
         self.elements = elements
         self.clock = clock
         self.settle = settle
@@ -335,7 +370,7 @@ class Guide:
             "the label with the verb: [[point: the \"Password\" field | type: the new password]]. If the thing isn't visible "
             "yet (a closed menu), point at what opens it first. In your spoken reply say what to do in one or two short "
             "sentences; don't spell out positions, the arrow shows them. You only show: never claim you clicked or typed."
-        )
+        ) + (AIM_RULE.format(example="[[point: the AND gate icon @ 106.8 88 | AND]]") if self.aims() else "")
 
     # ------------------------------------------------------------ the brain's tags
     def seen(self, data: Any) -> Glance | None:
@@ -343,6 +378,7 @@ class Guide:
         glance = Glance.from_message(data, self.clock(), self.folder)
         if glance is not None:
             self.last = glance
+            self._seen = glance
             self._read_tree(glance)
         return glance
 
@@ -492,13 +528,19 @@ class Guide:
 
     async def _locate(self, description: str, glance: Glance) -> dict[str, int] | None:
         tree = self._tree[1] if self._tree is not None and self._tree[0] == glance.file else None
-        return await find_spot(description, glance, self.eye, tree)
+        description, aim = split_aim(description)
+        return await find_spot(description, glance, self.eye, tree, self._seen.aimed(aim, glance) if aim and self._seen and self.aims() else None)
 
 
 async def find_spot(
-    description: str, glance: Glance, eye: Any, tree: Awaitable[list[uia.Element]] | None = None
+    description: str,
+    glance: Glance,
+    eye: Any,
+    tree: Awaitable[list[uia.Element]] | None = None,
+    aimed: dict[str, int] | None = None,
 ) -> dict[str, int] | None:
-    """Where the description is, in physical screen pixels: by name in the tree, else by sight.
+    """Where the description is, in physical screen pixels: by name in the tree, else where the
+    brain itself saw it (``aimed``), else by the eye.
 
     Shared with control.py: the spot she points at and the one she clicks are found the same way.
     """
@@ -509,6 +551,8 @@ async def find_spot(
             found = None
         if found is not None:
             return found.rect()
+    if aimed is not None:
+        return aimed
     box = await eye.find(glance.file, description)
     if box is None:
         return None

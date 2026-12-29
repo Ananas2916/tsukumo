@@ -113,7 +113,7 @@ from .music import MusicService, SpotifyError
 from .llm import create_llm_client, describe_error
 from .llm.detect import candidates, detect_all
 from .pipeline import Companion
-from .providers import REGISTRIES, ProviderField, ProviderSpec, describe_all
+from .providers import LLM_REGISTRY, ProviderField, ProviderSpec, REGISTRIES, describe_all
 from .status import EngineMonitor, llm_entry
 from .transcript import Transcript
 from .agents_board import AgentBoard
@@ -386,6 +386,11 @@ async def _guide_say(text: str) -> None:
         await instance.announce(text, hub.broadcast)
 
 
+def _brain_aims() -> bool:
+    spec = LLM_REGISTRY.get(SETTINGS.selected("llm"))
+    return spec is not None and spec.aims
+
+
 #: Showing where on the screen (guide.py): the eye finds the spot, the shell draws the arrow.
 EYE = Eye(SETTINGS, PREFERENCES)
 GUIDE = Guide(
@@ -396,6 +401,7 @@ GUIDE = Guide(
     language=lambda: _current().voice_language if _current() else SETTINGS.system_language,
     enabled=lambda: PREFERENCES.guide,
     can_glance=lambda: bool(SCREEN_CLIENTS),
+    aims=lambda: _brain_aims(),
 )
 #: Taking the wheel (control.py): only while you hand it over, through her window's hand.
 CONTROL = Control(
@@ -407,6 +413,7 @@ CONTROL = Control(
     say=_guide_say,
     language=lambda: _current().voice_language if _current() else SETTINGS.system_language,
     can_hand=lambda: bool(HAND_CLIENTS),
+    aims=lambda: _brain_aims(),
 )
 
 
